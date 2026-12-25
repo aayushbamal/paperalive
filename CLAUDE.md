@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-Read and follow [AGENTS.md](AGENTS.md) and [CAPABILITY_REGISTRY.md](CAPABILITY_REGISTRY.md) before starting any task.
+Read and follow [AGENTS.md](AGENTS.md) and [docs/development/CAPABILITY_REGISTRY.md](docs/development/CAPABILITY_REGISTRY.md) before starting any task.
 
 Key reminders:
-- All shared rules, security invariants, schemas, and progress tracking live in `AGENTS.md`, `ARCHITECTURE.md`, `SECURITY.md`, and `TASKS.md`.
-- Maintain strict TypeScript, Zod validation, `mathjs >= 15.2.0` restricted AST evaluation, and zero secrets in client bundles.
-- Run `vitest run` and `npm run build` before claiming completion, and update `TASKS.md` / `DECISIONS.md` as work progresses.
+- All shared rules, security invariants, schemas, and progress tracking live in `AGENTS.md`, `docs/architecture/ARCHITECTURE.md`, `docs/security/SECURITY.md`, and `docs/development/TASKS.md`.
+- Maintain strict TypeScript, Zod validation, `mathjs >= 15.2.0` restricted AST evaluation, KaTeX `trust: false`, and zero secrets in git/client bundles.
+- Run `vitest run`, `tsc --noEmit`, and `npm run build` before claiming completion, and update `docs/development/TASKS.md` / `docs/architecture/DECISIONS.md` as work progresses.
