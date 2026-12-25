@@ -1,0 +1,560 @@
+import type { SimulationSpec } from "@/lib/schemas/simulation";
+
+export interface ShowcaseEntry {
+  id: string;
+  arxivId: string;
+  domainLabel: string;
+  tagline: string;
+  accent: string;
+  previewKind: "attention" | "descent" | "oscillator" | "sir";
+  spec: SimulationSpec;
+}
+
+export const SHOWCASE_PAPERS: ShowcaseEntry[] = [
+  {
+    id: "attention",
+    arxivId: "1706.03762",
+    domainLabel: "CS / ML",
+    tagline: "See how attention shifts across words as you scale sharpness.",
+    accent: "#0F766E",
+    previewKind: "attention",
+    spec: {
+      schemaVersion: "1.0",
+      arxivId: "1706.03762",
+      meta: {
+        title: "Attention Is All You Need",
+        domain: "cs_ml",
+        summary:
+          "Scaled dot-product attention scores how strongly every word attends to every other word, dividing by √dₖ before softmax so gradients stay healthy.",
+        difficulty: "intermediate",
+        sourceTitle: "arXiv:1706.03762 — Vaswani et al. (2017)",
+        authors: "Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez, Kaiser, Polosukhin",
+        year: 2017,
+        licenseNote: "Fetched directly from arXiv (NONEXCLUSIVE-DISTRIB 1.0).",
+      },
+      fitsPrimitives: true,
+      primitive: "matrix_heatmap",
+      anchors: [
+        {
+          id: "att-eq",
+          page: 4,
+          quote: "We compute the matrix of outputs as: Attention(Q, K, V) = softmax",
+          shortLabel: "Scaled Dot-Product equation",
+        },
+        {
+          id: "att-scale",
+          page: 4,
+          quote: "for large values of dk, the dot products grow large in magnitude, pushing the softmax function into regions where it has extremely small gradients",
+          shortLabel: "Why divide by √dk",
+        },
+        {
+          id: "att-self",
+          page: 2,
+          quote: "Self-attention, sometimes called intra-attention is an attention mechanism relating different positions of a single sequence",
+          shortLabel: "Self-attention definition",
+        },
+      ],
+      parameters: [
+        {
+          id: "temperature",
+          label: "Softmax scale (temperature)",
+          min: 0.25,
+          max: 4.0,
+          step: 0.05,
+          defaultValue: 1.0,
+          anchorIds: ["att-scale", "att-eq"],
+          plainHelp: "Lower values sharpen focus onto one word; higher values spread attention evenly.",
+        },
+      ],
+      scenarios: [
+        {
+          id: "balanced",
+          label: "Balanced (√dₖ)",
+          badge: "Default",
+          description: "Healthy scaling where key words stand out without vanishing gradients.",
+          values: { temperature: 1.0 },
+          anchorIds: ["att-eq"],
+        },
+        {
+          id: "unscaled",
+          label: "Too Sharp (No Scaling)",
+          description: "Mimics huge unscaled dot products — one word takes nearly 100% weight.",
+          values: { temperature: 0.3 },
+          anchorIds: ["att-scale"],
+        },
+        {
+          id: "uniform",
+          label: "Over-Smoothed",
+          description: "Attention flattens out, blurring meaning across unrelated words.",
+          values: { temperature: 3.4 },
+          anchorIds: ["att-self"],
+        },
+      ],
+      model: {
+        kind: "matrix_heatmap",
+        engine: "attention_softmax",
+        tokens: ["The", "cat", "sat", "because", "it", "tired"],
+        baseScores: [
+          [2.4, 1.5, 0.3, 0.1, 0.2, 0.1],
+          [0.8, 2.7, 1.6, 0.2, 2.1, 1.4],
+          [0.3, 1.9, 2.2, 0.5, 0.8, 0.4],
+          [0.1, 0.5, 1.2, 2.3, 0.9, 1.6],
+          [0.2, 3.1, 0.4, 0.7, 2.1, 1.9],
+          [0.1, 2.2, 0.8, 1.1, 2.5, 2.4],
+        ],
+        temperatureParam: "temperature",
+        equationLabel: "softmax(Q Kᵀ / √dₖ)",
+      },
+      narrationRules: [
+        {
+          id: "att-sharp",
+          when: "temperature < 0.55",
+          captionTemplate: "Temperature {{temperature}} concentrates peak weight at {{maxWeight}} — like unscaled dot products saturating softmax.",
+          spokenText: "Attention is now overly sharp, locking onto a single word and flattening gradients.",
+          anchorIds: ["att-scale"],
+        },
+        {
+          id: "att-flat",
+          when: "temperature > 2.2",
+          captionTemplate: "Temperature {{temperature}} spreads weights evenly (peak {{maxWeight}}), washing out which word refers to which.",
+          spokenText: "Attention has become too flat, spreading weight almost evenly across the sentence.",
+          anchorIds: ["att-self"],
+        },
+        {
+          id: "att-mid",
+          when: "temperature >= 0.55 and temperature <= 2.2",
+          captionTemplate: "Balanced scaling ({{temperature}}): peak focus is {{maxWeight}}, letting 'it' clearly link back to 'cat'.",
+          spokenText: "With balanced scaling, attention links related words clearly without saturating.",
+          anchorIds: ["att-eq"],
+        },
+      ],
+      takeaways: [
+        {
+          text: "Without dividing by √dₖ, large dot products force softmax into tiny-gradient extremes.",
+          anchorIds: ["att-scale"],
+        },
+        {
+          text: "Every row sums to 1 — attention behaves like a soft weighted spotlight over the sentence.",
+          anchorIds: ["att-eq"],
+        },
+      ],
+    },
+  },
+  {
+    id: "gradient-descent",
+    arxivId: "1609.04747",
+    domainLabel: "ML Optimization",
+    tagline: "Feel how learning rate and momentum turn convergence into wild overshoot.",
+    accent: "#0F766E",
+    previewKind: "descent",
+    spec: {
+      schemaVersion: "1.0",
+      arxivId: "1609.04747",
+      meta: {
+        title: "Gradient Descent Optimization",
+        domain: "cs_ml",
+        summary:
+          "How step size (learning rate) and momentum steer a parameter down a curved loss valley — and why oversized steps bounce or diverge.",
+        difficulty: "beginner",
+        sourceTitle: "arXiv:1609.04747 — Ruder (2016)",
+        authors: "Sebastian Ruder",
+        year: 2016,
+        licenseNote: "Fetched directly from arXiv (NONEXCLUSIVE-DISTRIB 1.0).",
+      },
+      fitsPrimitives: true,
+      primitive: "optimization_surface",
+      anchors: [
+        {
+          id: "gd-lr",
+          page: 2,
+          quote: "The size of the steps we take to reach a (local) minimum",
+          shortLabel: "Learning rate intuition",
+        },
+        {
+          id: "gd-mom",
+          page: 5,
+          quote: "Momentum is a method that helps accelerate SGD in the relevant direction and dampens oscillations",
+          shortLabel: "Momentum update rule",
+        },
+        {
+          id: "gd-ravine",
+          page: 5,
+          quote: "SGD has trouble navigating ravines, i.e. areas where the surface curves much more steeply in one dimension",
+          shortLabel: "Ravine oscillations",
+        },
+      ],
+      parameters: [
+        {
+          id: "learningRate",
+          label: "Step size (learning rate)",
+          min: 0.02,
+          max: 0.42,
+          step: 0.01,
+          defaultValue: 0.14,
+          anchorIds: ["gd-lr"],
+          plainHelp: "Bigger steps move faster, but too big bounces straight up the steep walls.",
+        },
+        {
+          id: "momentum",
+          label: "Momentum",
+          min: 0.0,
+          max: 0.92,
+          step: 0.02,
+          defaultValue: 0.65,
+          anchorIds: ["gd-mom", "gd-ravine"],
+          plainHelp: "Carries speed along the valley floor while canceling side-to-side zigzags.",
+        },
+      ],
+      scenarios: [
+        {
+          id: "smooth",
+          label: "Smooth Momentum",
+          badge: "Default",
+          description: "Quick glide straight down the narrow ravine toward the minimum.",
+          values: { learningRate: 0.14, momentum: 0.65 },
+          anchorIds: ["gd-mom"],
+        },
+        {
+          id: "zigzag",
+          label: "No Momentum Zigzag",
+          description: "Bounces between the steep ravine walls with slow horizontal progress.",
+          values: { learningRate: 0.24, momentum: 0.0 },
+          anchorIds: ["gd-ravine"],
+        },
+        {
+          id: "explode",
+          label: "Overshoot / Break It",
+          description: "Step size exceeds the steep wall curvature and diverges wildly.",
+          values: { learningRate: 0.4, momentum: 0.3 },
+          anchorIds: ["gd-lr"],
+        },
+      ],
+      model: {
+        kind: "optimization_surface",
+        xLabel: "θ₁ (shallow)",
+        yLabel: "θ₂ (steep)",
+        xMin: -3.2,
+        xMax: 3.2,
+        yMin: -2.2,
+        yMax: 2.2,
+        lossExpr: "0.45 * x^2 + 3.8 * y^2",
+        startX: -2.6,
+        startY: 1.45,
+        optimumX: 0,
+        optimumY: 0,
+        steps: 36,
+        equationLabel: "v ← γv + η∇J(θ),  θ ← θ − v",
+      },
+      narrationRules: [
+        {
+          id: "gd-div",
+          when: "diverged == 1",
+          captionTemplate: "Diverged at step size {{learningRate}} — loss escaped the valley bounds.",
+          spokenText: "The step size is too large, so the ball climbs out of the valley instead of settling.",
+          anchorIds: ["gd-lr"],
+        },
+        {
+          id: "gd-zig",
+          when: "momentum < 0.2 and learningRate > 0.16",
+          captionTemplate: "Low momentum ({{momentum}}) at rate {{learningRate}} zigzags sharply across the steep ravine walls.",
+          spokenText: "Without momentum, gradient descent bounces across the steep ravine walls and crawls slowly.",
+          anchorIds: ["gd-ravine"],
+        },
+        {
+          id: "gd-ok",
+          when: "diverged == 0",
+          captionTemplate: "Rate {{learningRate}} with momentum {{momentum}} reaches loss {{loss}} smoothly.",
+          spokenText: "Momentum cancels the side-to-side wobble and accelerates smoothly into the minimum.",
+          anchorIds: ["gd-mom"],
+        },
+      ],
+      takeaways: [
+        {
+          text: "Steep ravines punish high learning rates even when the flat direction still needs bigger steps.",
+          anchorIds: ["gd-ravine"],
+        },
+        {
+          text: "Momentum builds velocity along consistent gradients and dampens opposing oscillations.",
+          anchorIds: ["gd-mom"],
+        },
+      ],
+    },
+  },
+  {
+    id: "oscillator",
+    arxivId: "2301.08222",
+    domainLabel: "Physics",
+    tagline: "Tune damping and watch ringing collapse into critical equilibrium.",
+    accent: "#0F766E",
+    previewKind: "oscillator",
+    spec: {
+      schemaVersion: "1.0",
+      arxivId: "2301.08222",
+      meta: {
+        title: "Damped Harmonic Oscillator",
+        domain: "stem",
+        summary:
+          "How friction (damping) controls whether a spring rings forever, hits equilibrium fastest (critical damping), or oozes slowly back.",
+        difficulty: "beginner",
+        sourceTitle: "arXiv:2301.08222 — Lelas et al. (2023)",
+        authors: "Karlo Lelas, Robert Pezer, et al.",
+        year: 2023,
+        licenseNote: "Fetched directly from arXiv.",
+      },
+      fitsPrimitives: true,
+      primitive: "particle_canvas",
+      anchors: [
+        {
+          id: "osc-eq",
+          page: 1,
+          quote: "damped harmonic oscillator",
+          shortLabel: "Damped oscillator setup",
+        },
+        {
+          id: "osc-regimes",
+          page: 1,
+          quote: "underdamped, critically damped, and overdamped",
+          shortLabel: "Damping regimes",
+        },
+        {
+          id: "osc-crit",
+          page: 1,
+          quote: "critically damped",
+          shortLabel: "Critical damping",
+        },
+      ],
+      parameters: [
+        {
+          id: "damping",
+          label: "Friction / damping (c)",
+          min: 0.0,
+          max: 14.0,
+          step: 0.2,
+          defaultValue: 1.2,
+          anchorIds: ["osc-regimes", "osc-crit"],
+          plainHelp: "Low friction rings back and forth; too much slows recovery down.",
+        },
+        {
+          id: "stiffness",
+          label: "Spring stiffness (k)",
+          min: 2,
+          max: 24,
+          step: 1,
+          defaultValue: 10,
+          anchorIds: ["osc-eq"],
+          plainHelp: "Stiffer springs pull harder and oscillate faster.",
+        },
+        {
+          id: "mass",
+          label: "Mass (m)",
+          min: 0.5,
+          max: 3.0,
+          step: 0.1,
+          defaultValue: 1.0,
+          anchorIds: ["osc-eq"],
+          plainHelp: "Heavier objects resist acceleration and sway more slowly.",
+        },
+      ],
+      scenarios: [
+        {
+          id: "ring",
+          label: "Underdamped Ring",
+          badge: "Default",
+          description: "Light friction lets the mass overshoot and ring several times.",
+          values: { damping: 1.2, stiffness: 10, mass: 1.0 },
+          anchorIds: ["osc-regimes"],
+        },
+        {
+          id: "critical",
+          label: "Critical (Fastest Stop)",
+          description: "Exact balance ζ ≈ 1 — returns to rest fast with zero bounce.",
+          values: { damping: 6.4, stiffness: 10, mass: 1.0 },
+          anchorIds: ["osc-crit"],
+        },
+        {
+          id: "over",
+          label: "Overdamped Sluggish",
+          description: "Heavy damping acts like thick honey, creeping slowly to zero.",
+          values: { damping: 12.6, stiffness: 10, mass: 1.0 },
+          anchorIds: ["osc-regimes"],
+        },
+      ],
+      model: {
+        kind: "particle_canvas",
+        engine: "damped_oscillator",
+        duration: 8,
+        equationLabel: "m ẍ + c ẋ + k x = 0",
+      },
+      narrationRules: [
+        {
+          id: "osc-u",
+          when: "zeta < 0.96",
+          captionTemplate: "Underdamped (ζ = {{zeta}}): friction is low, so the mass swings past zero repeatedly.",
+          spokenText: "The system is underdamped, so it rings past equilibrium before settling down.",
+          anchorIds: ["osc-regimes"],
+        },
+        {
+          id: "osc-c",
+          when: "zeta >= 0.96 and zeta <= 1.05",
+          captionTemplate: "Critically damped (ζ = {{zeta}}): fastest smooth return to zero with zero overshoot.",
+          spokenText: "Right at critical damping, the mass snaps smoothly to rest with no bounce.",
+          anchorIds: ["osc-crit"],
+        },
+        {
+          id: "osc-o",
+          when: "zeta > 1.05",
+          captionTemplate: "Overdamped (ζ = {{zeta}}): heavy resistance prevents bouncing but slows settling.",
+          spokenText: "Heavy damping prevents oscillation, though it creeps back more slowly.",
+          anchorIds: ["osc-regimes"],
+        },
+      ],
+      takeaways: [
+        {
+          text: "The damping ratio ζ = c / (2√mk) predicts whether a system rings, snaps cleanly, or creeps.",
+          anchorIds: ["osc-crit"],
+        },
+        {
+          text: "Car suspensions and door closers aim near critical damping so they stop fast without bouncing.",
+          anchorIds: ["osc-regimes"],
+        },
+      ],
+    },
+  },
+  {
+    id: "sir-epidemic",
+    arxivId: "2104.12029",
+    domainLabel: "Applied Math",
+    tagline: "Bend the curve by moving contact rate (β) and recovery rate (γ).",
+    accent: "#0F766E",
+    previewKind: "sir",
+    spec: {
+      schemaVersion: "1.0",
+      arxivId: "2104.12029",
+      meta: {
+        title: "The SIR Model of an Epidemic",
+        domain: "stem",
+        summary:
+          "Three coupled groups — Susceptible, Infected, and Recovered — show how transmission speed relative to recovery decides whether an outbreak explodes or fades.",
+        difficulty: "beginner",
+        sourceTitle: "arXiv:2104.12029 — The SIR Model of an Epidemic",
+        year: 2021,
+        licenseNote: "Fetched directly from arXiv.",
+      },
+      fitsPrimitives: true,
+      primitive: "stock_flow_sim",
+      anchors: [
+        {
+          id: "sir-def",
+          page: 1,
+          quote: "SIR model of an epidemic",
+          shortLabel: "SIR compartments",
+        },
+        {
+          id: "sir-eq",
+          page: 1,
+          quote: "differential equations",
+          shortLabel: "Coupled ODEs",
+        },
+      ],
+      parameters: [
+        {
+          id: "beta",
+          label: "Transmission rate (β)",
+          min: 0.04,
+          max: 1.0,
+          step: 0.01,
+          defaultValue: 0.42,
+          anchorIds: ["sir-eq"],
+          plainHelp: "How fast infected people pass it on through contacts.",
+        },
+        {
+          id: "gamma",
+          label: "Recovery rate (γ)",
+          min: 0.04,
+          max: 0.5,
+          step: 0.01,
+          defaultValue: 0.14,
+          anchorIds: ["sir-def"],
+          plainHelp: "Higher means faster recovery (1/γ equals average days infectious).",
+        },
+        {
+          id: "initialInfected",
+          label: "Initial infected share",
+          min: 0.005,
+          max: 0.15,
+          step: 0.005,
+          defaultValue: 0.01,
+          anchorIds: ["sir-def"],
+          plainHelp: "Fraction of the population infected on day zero.",
+        },
+      ],
+      scenarios: [
+        {
+          id: "surge",
+          label: "Fast Surge (R₀ = 3.0)",
+          badge: "Default",
+          description: "Each case sparks 3 more, driving a sharp infection spike.",
+          values: { beta: 0.42, gamma: 0.14, initialInfected: 0.01 },
+          anchorIds: ["sir-eq"],
+        },
+        {
+          id: "flatten",
+          label: "Flatten the Curve",
+          description: "Cutting contact rate lowers and delays the hospital peak.",
+          values: { beta: 0.24, gamma: 0.14, initialInfected: 0.01 },
+          anchorIds: ["sir-eq"],
+        },
+        {
+          id: "dieout",
+          label: "Below Threshold (R₀ < 1)",
+          description: "Recovery outpaces spread — the wave fades away cleanly.",
+          values: { beta: 0.11, gamma: 0.14, initialInfected: 0.02 },
+          anchorIds: ["sir-def"],
+        },
+      ],
+      model: {
+        kind: "stock_flow_sim",
+        engine: "sir_epidemic",
+        horizon: 120,
+        equationLabel: "R₀ = β / γ",
+      },
+      narrationRules: [
+        {
+          id: "sir-fade",
+          when: "r0 < 1",
+          captionTemplate: "With R₀ = {{r0}} (below 1), recovery beats transmission and the outbreak fades out.",
+          spokenText: "Because R naught is below one, each infection produces fewer than one new case and fades out.",
+          anchorIds: ["sir-def"],
+        },
+        {
+          id: "sir-high",
+          when: "r0 >= 2.5",
+          captionTemplate: "R₀ = {{r0}} drives a sharp peak on day {{peakDay}}, infecting {{peakInfected}} at once.",
+          spokenText: "Transmission far outpaces recovery, causing a steep infection spike.",
+          anchorIds: ["sir-eq"],
+        },
+        {
+          id: "sir-mid",
+          when: "r0 >= 1 and r0 < 2.5",
+          captionTemplate: "Flattened wave: R₀ = {{r0}} peaks around day {{peakDay}}.",
+          spokenText: "Reducing contacts stretches the wave out and dramatically lowers the peak.",
+          anchorIds: ["sir-eq"],
+        },
+      ],
+      takeaways: [
+        {
+          text: "R₀ = 1 is the tipping point: below it outbreaks die out; above it they surge until susceptible share shrinks.",
+          anchorIds: ["sir-eq"],
+        },
+        {
+          text: "Total population S + I + R stays conserved at 100% at every single day.",
+          anchorIds: ["sir-def"],
+        },
+      ],
+    },
+  },
+];
+
+export function getShowcaseById(id: string): ShowcaseEntry | undefined {
+  return SHOWCASE_PAPERS.find((p) => p.id === id);
+}

@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "pdfjs-dist/web/pdf_viewer.css";
+
+:root {
+  --bg-canvas: #faf9f6;
+  --bg-surface: #ffffff;
+  --border-hairline: #e4e4e7;
+  --ink-primary: #18181b;
+  --ink-muted: #52525b;
+  --accent: #0f766e;
+  --accent-hover: #0d5f59;
+  --highlight-bg: rgba(251, 191, 36, 0.35);
+  --highlight-border: #d97706;
+  --danger: #dc2626;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keep pdf.js text layer aligned and cleanly selectable without visual artifacts */
+.pdf-stage .textLayer {
+  opacity: 1;
+  mix-blend-mode: multiply;
+}
+.pdf-stage .textLayer span,
+.pdf-stage .textLayer br {
+  color: transparent;
+}
+.pdf-stage .textLayer ::selection {
+  background: rgba(15, 118, 110, 0.22);
+}
+
+/* Clean custom slider styling */
+input[type="range"].pa-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: #e4e4e7;
+  outline: none;
+}
+
+input[type="range"].pa-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+input[type="range"].pa-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"].pa-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
