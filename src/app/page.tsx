@@ -1,146 +1,174 @@
 import Link from "next/link";
-import { SHOWCASE_PAPERS, type ShowcaseEntry } from "@/data/showcase";
+import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
+import { SHOWCASE_PAPERS } from "@/data/showcase";
 import { UploadCard } from "@/components/upload/UploadCard";
-import { ArrowUpRight } from "lucide-react";
-
-function MiniPreview({ kind }: { kind: ShowcaseEntry["previewKind"] }) {
-  if (kind === "attention") {
-    return (
-      <svg viewBox="0 0 180 68" className="h-16 w-full">
-        {[0, 1, 2, 3, 4].map((r) =>
-          [0, 1, 2, 3, 4].map((c) => {
-            const w = r === c ? 0.9 : Math.max(0.08, 1 - Math.abs(r - c) * 0.34);
-            return (
-              <rect
-                key={`${r}-${c}`}
-                x={30 + c * 24}
-                y={8 + r * 10.5}
-                width={20}
-                height={8}
-                rx={2}
-                fill="#0F766E"
-                fillOpacity={w * 0.78}
-              />
-            );
-          }),
-        )}
-      </svg>
-    );
-  }
-  if (kind === "descent") {
-    return (
-      <svg viewBox="0 0 180 68" className="h-16 w-full">
-        <ellipse cx="90" cy="34" rx="68" ry="26" fill="none" stroke="#E4E4E7" strokeWidth="1.2" />
-        <ellipse cx="90" cy="34" rx="46" ry="18" fill="none" stroke="#D4D4D8" strokeWidth="1.2" />
-        <ellipse cx="90" cy="34" rx="24" ry="9" fill="#0F766E" fillOpacity="0.1" stroke="#0F766E" strokeOpacity="0.35" strokeWidth="1.2" />
-        <path d="M 32 18 L 56 44 L 74 26 L 86 35 L 90 34" fill="none" stroke="#0F766E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="32" cy="18" r="3.5" fill="#D97706" />
-        <circle cx="90" cy="34" r="3.5" fill="#0F766E" />
-      </svg>
-    );
-  }
-  if (kind === "oscillator") {
-    return (
-      <svg viewBox="0 0 180 68" className="h-16 w-full">
-        <line x1="12" y1="34" x2="168" y2="34" stroke="#E4E4E7" strokeWidth="1" strokeDasharray="3 3" />
-        <path
-          d="M 12 10 Q 26 62, 40 34 T 68 34 T 96 34 T 124 34 T 152 34 L 168 34"
-          fill="none"
-          stroke="#0F766E"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-        <path
-          d="M 12 10 Q 34 26, 62 31 T 168 34"
-          fill="none"
-          stroke="#D97706"
-          strokeWidth="1.6"
-          strokeOpacity="0.7"
-          strokeDasharray="4 3"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 180 68" className="h-16 w-full">
-      <line x1="14" y1="58" x2="166" y2="58" stroke="#E4E4E7" strokeWidth="1" />
-      <path d="M 14 14 C 55 16, 75 46, 166 52" fill="none" stroke="#52525B" strokeWidth="1.6" strokeOpacity="0.6" />
-      <path d="M 14 55 C 50 54, 65 14, 88 18 C 110 22, 128 52, 166 57" fill="none" stroke="#D97706" strokeWidth="2" />
-      <path d="M 14 57 C 60 56, 86 24, 166 16" fill="none" stroke="#0F766E" strokeWidth="2" />
-    </svg>
-  );
-}
 
 export default function HomePage() {
+  const quickLabs = SHOWCASE_PAPERS.filter((p) => p.id !== "attention");
+
   return (
-    <main className="mx-auto max-w-6xl px-6 pb-20 pt-6">
-      {/* Zone 1: Minimal Header */}
-      <header className="flex h-12 items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#0F766E]" />
-          <span className="text-sm font-semibold tracking-tight text-[#18181B]">
+    <main className="mx-auto max-w-6xl px-6 pb-24 pt-7 sm:px-10">
+      {/* Minimal Editorial Masthead */}
+      <header className="flex items-center justify-between border-b border-[#E7E3DA] pb-5">
+        <div className="flex items-baseline gap-3">
+          <span className="font-editorial text-xl font-medium tracking-[-0.02em] text-[#18181B]">
             PaperAlive
           </span>
+          <span className="hidden text-[11px] uppercase tracking-[0.16em] text-[#71717A] sm:inline">
+            Interactive Editions
+          </span>
         </div>
-        <a
-          href="#examples"
-          className="text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
-        >
-          Live papers
-        </a>
+
+        <nav className="flex items-center gap-6 text-xs font-medium text-[#52525B]">
+          <Link href="/read/attention" className="transition hover:text-[#18181B]">
+            Featured Edition
+          </Link>
+          <a href="#labs" className="transition hover:text-[#18181B]">
+            Live Labs
+          </a>
+        </nav>
       </header>
 
-      {/* Zone 2: Clean Hero + Dropzone */}
-      <section className="mx-auto mt-14 max-w-2xl text-center">
-        <h1 className="text-4xl font-semibold tracking-tight text-[#18181B] sm:text-5xl">
-          Turn dense papers into live simulations.
+      {/* Hero Frontispiece */}
+      <section className="mx-auto mt-16 max-w-3xl text-center">
+        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-[#0F766E]">
+          CS · Physics · Mathematics · Engineering
+        </p>
+        <h1 className="font-editorial mt-5 text-5xl font-medium leading-[1.06] tracking-[-0.025em] text-[#18181B] sm:text-[64px]">
+          Research papers, <br />
+          <span className="italic text-[#0F766E]">alive</span> on the page.
         </h1>
-        <p className="mt-4 text-sm leading-relaxed text-[#52525B] sm:text-base">
-          Play with the actual math behind CS/ML, physics, and dynamics PDFs — every control glows straight back to the source line.
+        <p className="mx-auto mt-6 max-w-xl text-[15px] leading-relaxed text-[#52525B]">
+          Read the entire paper the way it should have been published — every equation explorable, every proof step-by-step, every experiment interactive, and every source page one click away.
         </p>
       </section>
 
-      <section className="mt-9">
+      <section className="mt-10">
         <UploadCard />
       </section>
 
-      {/* Zone 3: 2x2 Showcase Grid */}
-      <section id="examples" className="mt-16">
-        <div className="mb-5 flex items-baseline justify-between">
-          <h2 className="text-sm font-semibold text-[#18181B]">
-            Try a real published paper
-          </h2>
-          <span className="text-xs text-[#52525B]">No API key required</span>
+      {/* Featured FULL Interactive Edition Plate */}
+      <section className="mt-20">
+        <div className="mb-4 flex items-center justify-between text-[11px] uppercase tracking-[0.14em] text-[#71717A]">
+          <span>Featured Full Edition</span>
+          <span className="font-mono-num lowercase tracking-normal">
+            arXiv:1706.03762 · No API key required
+          </span>
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2">
-          {SHOWCASE_PAPERS.map((paper) => (
+        <Link
+          href="/read/attention"
+          className="pa-paper-shadow group block overflow-hidden rounded-2xl border border-[#E7E3DA] bg-white transition hover:border-[#0F766E]"
+        >
+          <div className="grid gap-8 p-8 sm:p-10 lg:grid-cols-[1.35fr_0.65fr] lg:items-center">
+            <div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] uppercase tracking-[0.14em] text-[#0F766E]">
+                <span>Complete 9-Chapter Edition</span>
+                <span className="text-[#C7C2B6]">·</span>
+                <span className="text-[#71717A]">NeurIPS 2017</span>
+              </div>
+
+              <h2 className="font-editorial mt-4 text-3xl font-medium tracking-[-0.02em] text-[#18181B] sm:text-4xl">
+                Attention Is All You Need
+              </h2>
+              <p className="font-editorial mt-2 text-lg italic text-[#52525B]">
+                Every core section transformed — from parallel self-attention to positional waves and real Table 1–3 ablations.
+              </p>
+
+              <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-[#E7E3DA] pt-5 text-xs text-[#52525B]">
+                <span>Interactive KaTeX equations</span>
+                <span>·</span>
+                <span>3 reading depths</span>
+                <span>·</span>
+                <span>Tufte margin glossary</span>
+                <span>·</span>
+                <span>Source PDF peek</span>
+              </div>
+
+              <span className="mt-7 inline-flex items-center gap-2 text-sm font-medium text-[#0F766E] transition group-hover:gap-3">
+                <BookOpen className="h-4 w-4" />
+                Open Interactive Edition
+                <ArrowRight className="h-4 w-4" />
+              </span>
+            </div>
+
+            {/* Clean editorial preview plate */}
+            <div className="rounded-xl border border-[#E7E3DA] bg-[#F4F1EA]/80 p-5">
+              <p className="font-mono-num text-[10px] uppercase tracking-[0.12em] text-[#71717A]">
+                § 3 · Scaled Dot-Product
+              </p>
+              <p className="font-editorial mt-3 text-center text-lg italic text-[#18181B]">
+                softmax( QKᵀ / √dₖ ) · V
+              </p>
+              <svg viewBox="0 0 220 82" className="mt-4 h-20 w-full">
+                {[0, 1, 2, 3, 4, 5].map((r) =>
+                  [0, 1, 2, 3, 4, 5].map((c) => {
+                    const w =
+                      r === c
+                        ? 0.92
+                        : r === 4 && c === 1
+                          ? 0.85
+                          : Math.max(0.08, 1 - Math.abs(r - c) * 0.36);
+                    return (
+                      <rect
+                        key={`${r}-${c}`}
+                        x={20 + c * 31}
+                        y={6 + r * 12}
+                        width={25}
+                        height={9}
+                        rx={2}
+                        fill="#0F766E"
+                        fillOpacity={w * 0.8}
+                      />
+                    );
+                  }),
+                )}
+              </svg>
+              <div className="mt-3 flex items-center justify-between border-t border-[#DFDACE] pt-2.5 text-[10px] text-[#52525B]">
+                <span className="font-mono-num">Chapter 0 – 8</span>
+                <span>15 original pages</span>
+              </div>
+            </div>
+          </div>
+        </Link>
+      </section>
+
+      {/* Secondary Quiet Shelf: Quick Interactive Mechanism Labs */}
+      <section id="labs" className="mt-20">
+        <div className="mb-6 flex items-baseline justify-between border-b border-[#E7E3DA] pb-3">
+          <h2 className="font-editorial text-2xl font-medium text-[#18181B]">
+            Focused Mechanism Labs
+          </h2>
+          <span className="text-xs text-[#71717A]">
+            Instant split-screen experiments
+          </span>
+        </div>
+
+        <div className="divide-y divide-[#E7E3DA]">
+          {quickLabs.map((paper, i) => (
             <Link
               key={paper.id}
               href={`/lab/${paper.id}`}
-              className="group flex flex-col rounded-xl border border-[#E4E4E7] bg-white p-5 transition hover:border-[#0F766E]"
+              className="group grid items-baseline gap-4 py-6 transition sm:grid-cols-[64px_1.2fr_1.4fr_auto]"
             >
-              <div className="mb-4 rounded-lg bg-[#FAF9F6] px-3 py-3">
-                <MiniPreview kind={paper.previewKind} />
+              <span className="font-mono-num text-xs text-[#71717A]">
+                0{i + 1}
+              </span>
+              <div>
+                <h3 className="font-editorial text-xl font-medium text-[#18181B] transition group-hover:text-[#0F766E]">
+                  {paper.spec.meta.title}
+                </h3>
+                <p className="font-mono-num mt-0.5 text-[11px] text-[#71717A]">
+                  {paper.domainLabel} · arXiv:{paper.arxivId}
+                </p>
               </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="rounded-full bg-[#F0FDFA] px-2.5 py-0.5 text-[11px] font-medium text-[#0F766E]">
-                  {paper.domainLabel}
-                </span>
-                <span className="font-mono-num text-[11px] text-[#71717A]">
-                  arXiv:{paper.arxivId}
-                </span>
-              </div>
-
-              <h3 className="mt-3 flex items-center justify-between text-base font-semibold tracking-tight text-[#18181B]">
-                <span>{paper.spec.meta.title}</span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-[#A1A1AA] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#0F766E]" />
-              </h3>
-
-              <p className="mt-1.5 text-xs leading-relaxed text-[#52525B]">
+              <p className="text-xs leading-relaxed text-[#52525B]">
                 {paper.tagline}
               </p>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-[#52525B] transition group-hover:text-[#0F766E]">
+                Open lab
+                <ArrowUpRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
             </Link>
           ))}
         </div>

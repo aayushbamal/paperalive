@@ -50,3 +50,12 @@
   3. Add global daily caps + optional `PUBLIC_DEMO_MODE` / `DEMO_ACCESS_PIN` to prevent open-proxy abuse while working smoothly on shared venue Wi-Fi.
   4. Bundle **real published open-access arXiv papers** as showcases (with license attribution in `public/showcase/SOURCES.md`) and harden `quote-matcher.ts` for real multi-column LaTeX PDF text layers.
   5. Adopt light paper-editorial theme (`UI_DESIGN.md`) as default (easy to swap via CSS tokens later).
+
+## ADR-011: Pivot to Full-Paper Interactive Editorial Editions (`v0.2.0`)
+- **Date:** 2026-12-26 · **Status:** Accepted
+- **Context:** `v0.1.0` delivered a split-screen PDF viewer beside a single plot — missing the core vision of transforming an *entire* research paper across any discipline (CS, Physics, Math, Engineering) into a deeply readable, soulful, Distill.pub × Bret Victor × Stripe Press interactive experience.
+- **Decision:**
+  1. Introduce `InteractiveEdition` v2.0 schema with 8 inline interactive reading blocks (`prose` with `Intuition/Standard/Deep` depth, `symbol_equation` with interactive KaTeX symbol inspection, `scrubbable_prose`, `step_walkthrough`, `concept_diagram`, `table_explorer`, `predict_check`, and `embedded_sim`).
+  2. Upgrade typography & layout: add `Newsreader` display serif alongside `Inter` + `JetBrains Mono`; warm paper layers, hairline horizontal rules (eliminating flat SaaS box soup), sticky chapter rail, Tufte-style margin sidenotes, and a slide-over PDF Peek Drawer instead of a permanent 45% static PDF wall.
+  3. Add two-pass native-PDF Gemini pipeline (`/api/edition/outline` + lazy per-section `/api/edition/section`) so Gemini *sees* multi-column LaTeX equations, figures, and tables across any discipline while preserving free-tier quotas via caching.
+  4. Hand-verify one complete flagship full-paper edition (*Attention Is All You Need*, `arXiv:1706.03762`, Abstract through Conclusion) while keeping the existing `/lab/[id]` interactive simulations intact.

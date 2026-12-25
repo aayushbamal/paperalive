@@ -64,3 +64,16 @@ export async function getPdfBytes(key: string): Promise<ArrayBuffer | null> {
     return null;
   }
 }
+
+export async function saveEdition<T>(pdfHash: string, edition: T): Promise<void> {
+  await set(`paperalive:edition:${pdfHash}`, edition);
+  await set("paperalive:latest-edition", pdfHash);
+}
+
+export async function getEdition<T>(pdfHash: string): Promise<T | null> {
+  return (await get<T>(`paperalive:edition:${pdfHash}`)) ?? null;
+}
+
+export async function getLatestEditionKey(): Promise<string | null> {
+  return (await get<string>("paperalive:latest-edition")) ?? null;
+}

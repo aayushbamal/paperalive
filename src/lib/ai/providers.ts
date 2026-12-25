@@ -41,7 +41,7 @@ export interface ProviderChainOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 25_000;
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_OPENROUTER_MODEL = "openrouter/free";
 

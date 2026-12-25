@@ -44,7 +44,8 @@ export function PDFViewer({
   const [pdfDoc, setPdfDoc] = useState<any>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const [scale, setScale] = useState(1.1);
+  const [scale, setScale] = useState(0.88);
+  const autoFittedRef = useRef(false);
   const [pageHeight, setPageHeight] = useState(792);
   const [overlays, setOverlays] = useState<ActiveOverlay[]>([]);
   const [approxNote, setApproxNote] = useState<string | null>(null);
@@ -68,6 +69,19 @@ export function PDFViewer({
         setPdfDoc(doc);
         setNumPages(doc.numPages);
         setCurrentPage(1);
+        autoFittedRef.current = false;
+        try {
+          const p1 = await doc.getPage(1);
+          const vp1 = p1.getViewport({ scale: 1 });
+          const cw = scrollRef.current?.clientWidth;
+          if (cw && cw > 120 && vp1.width > 0) {
+            const fit = Math.max(0.68, Math.min(1.15, (cw - 44) / vp1.width));
+            setScale(Number(fit.toFixed(2)));
+            autoFittedRef.current = true;
+          }
+        } catch {
+          // Keep default scale if fit measurement fails
+        }
       } catch {
         if (!cancelled) setPdfDoc(null);
       }

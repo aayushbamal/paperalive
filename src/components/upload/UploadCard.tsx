@@ -2,15 +2,10 @@
 
 import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Upload, ArrowRight, Loader2, ShieldAlert } from "lucide-react";
-import { extractPdfInBrowser } from "@/lib/pdf/extract";
-import {
-  getAnalysis,
-  saveAnalysis,
-  saveLatestLocalKey,
-  savePdfBytes,
-} from "@/lib/cache/idb";
-import type { SimulationSpec } from "@/lib/schemas/simulation";
+import { Upload, ArrowRight, Loader2 } from "lucide-react";
+import { hasPdfMagicHeader } from "@/lib/pdf/extract";
+import { getEdition, saveEdition, savePdfBytes } from "@/lib/cache/idb";
+import type { EditionOutline, InteractiveBlock } from "@/lib/schemas/edition";
 
 export function UploadCard({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
@@ -21,79 +16,127 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
   const [stage, setStage] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function processBytes(bytes: ArrayBuffer, titleHint: string, sourceKind: "upload" | "arxiv", arxivId?: string) {
+  async function transformFullPaper(opts: {
+    bytes?: ArrayBuffer;
+    arxivId?: string;
+    titleHint?: string;
+  }) {
     setError(null);
     setBusy(true);
     try {
-      setStage("Reading PDF text layer…");
-      const extracted = await extractPdfInBrowser(bytes);
+      setStage("Reading full paper structure & equations…");
 
-      const localHit = await getAnalysis(extracted.pdfHash);
-      if (localHit) {
-        await savePdfBytes(extracted.pdfHash, bytes);
-        await saveLatestLocalKey(extracted.pdfHash);
-        router.push("/lab/local");
+      let outlineRes: Response;
+      let rawBytes = opts.bytes;
+
+      if (opts.arxivId) {
+        outlineRes = await fetch("/api/edition/outline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ arxivId: opts.arxivId, title: opts.titleHint }),
+        });
+      } else if (rawBytes) {
+        if (!hasPdfMagicHeader(rawBytes)) {
+          throw new Error("That file doesn't look like a valid PDF document.");
+        }
+        if (rawBytes.byteLength > 15 * 1024 * 1024) {
+          throw new Error("PDF exceeds the 15 MB limit.");
+        }
+        const form = new FormData();
+        form.append(
+          "file",
+          new Blob([rawBytes], { type: "application/pdf" }),
+          `${opts.titleHint || "paper"}.pdf`,
+        );
+        outlineRes = await fetch("/api/edition/outline", {
+          method: "POST",
+          body: form,
+        });
+      } else {
+        throw new Error("No PDF provided.");
+      }
+
+      const outlineData = (await outlineRes.json()) as {
+        outline?: EditionOutline;
+        pdfHash?: string;
+        error?: string;
+        code?: string;
+      };
+
+      if (!outlineRes.ok || !outlineData.outline || !outlineData.pdfHash) {
+        if (outlineData.code === "GEMINI_KEY_REQUIRED") {
+          throw new Error(
+            "Add a fresh free GEMINI_API_KEY in .env.local (from Google AI Studio) to transform arbitrary papers. Meanwhile, open the complete Attention edition below!",
+          );
+        }
+        throw new Error(outlineData.error || "Could not map this paper right now.");
+      }
+
+      const { outline, pdfHash } = outlineData;
+
+      // Also cache arXiv PDF bytes locally for the slide-over PDF peek drawer
+      if (opts.arxivId && !rawBytes) {
+        const pdfRes = await fetch(
+          `/api/fetch-arxiv?id=${encodeURIComponent(opts.arxivId)}`,
+        );
+        if (pdfRes.ok) rawBytes = await pdfRes.arrayBuffer();
+      }
+      if (rawBytes) await savePdfBytes(pdfHash, rawBytes);
+
+      const existing = await getEdition<{ sections: Array<{ blocks: InteractiveBlock[] }> }>(pdfHash);
+      if (existing && existing.sections.some((s) => s.blocks.length > 0)) {
+        await saveEdition(pdfHash, existing);
+        router.push("/read/local");
         return;
       }
 
-      setStage("Building interactive simulation…");
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pdfHash: extracted.pdfHash,
-          title: titleHint,
-          pageCount: extracted.pageCount,
-          pages: extracted.pages,
-        }),
-      });
-      const json = (await res.json()) as {
-        spec?: SimulationSpec;
-        error?: { code?: string; message?: string };
-      };
-
-      if (!res.ok || !json.spec) {
-        throw new Error(
-          json.error?.message ||
-            "Could not analyze this PDF. Add GEMINI_API_KEY in .env.local to analyze arbitrary uploads for free.",
-        );
-      }
-
-      let customSimHtml: string | undefined;
-      if (!json.spec.fitsPrimitives) {
-        setStage("Generating experimental custom visual…");
-        const customRes = await fetch("/api/custom-sim", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            pdfHash: extracted.pdfHash,
-            title: json.spec.meta.title,
-            summary: json.spec.meta.summary,
-            keyEquations: json.spec.takeaways.map((t) => t.text).slice(0, 4),
-            pages: extracted.pages.slice(0, 6),
-          }),
-        });
-        if (customRes.ok) {
-          const customJson = (await customRes.json()) as { html?: string };
-          customSimHtml = customJson.html;
+      // Immediately synthesize the first chapter so the paper opens alive on arrival
+      const firstSection = outline.sections[0];
+      let firstBlocks: InteractiveBlock[] = [];
+      if (firstSection) {
+        setStage(`Crafting chapter 01: ${firstSection.title}…`);
+        let secRes: Response;
+        if (opts.arxivId) {
+          secRes = await fetch("/api/edition/section", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              arxivId: opts.arxivId,
+              pdfHash,
+              outline,
+              sectionId: firstSection.id,
+            }),
+          });
+        } else {
+          const form = new FormData();
+          form.append("file", new Blob([rawBytes!], { type: "application/pdf" }), "paper.pdf");
+          form.append("outline", JSON.stringify(outline));
+          form.append("sectionId", firstSection.id);
+          secRes = await fetch("/api/edition/section", { method: "POST", body: form });
+        }
+        if (secRes.ok) {
+          const secJson = (await secRes.json()) as { blocks?: InteractiveBlock[] };
+          firstBlocks = secJson.blocks ?? [];
         }
       }
 
-      await savePdfBytes(extracted.pdfHash, bytes);
-      await saveAnalysis({
-        pdfHash: extracted.pdfHash,
-        title: json.spec.meta.title || titleHint,
-        pageCount: extracted.pageCount,
-        createdAt: Date.now(),
-        spec: json.spec,
-        customSimHtml,
-        sourceKind,
-        arxivId,
+      await saveEdition(pdfHash, {
+        schemaVersion: "2.0",
+        id: pdfHash,
+        pdfHash,
+        arxivId: opts.arxivId,
+        outline,
+        meta: outline.meta,
+        glossary: outline.glossary,
+        sections: outline.sections.map((s, idx) => ({
+          ...s,
+          blocks: idx === 0 ? firstBlocks : [],
+        })),
       });
-      await saveLatestLocalKey(extracted.pdfHash);
-      router.push("/lab/local");
+
+      router.push("/read/local");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to process PDF.");
+      setError(err instanceof Error ? err.message : "Failed to transform paper.");
     } finally {
       setBusy(false);
       setStage("");
@@ -107,29 +150,14 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
       return;
     }
     const buf = await file.arrayBuffer();
-    await processBytes(buf, file.name.replace(/\.pdf$/i, ""), "upload");
+    await transformFullPaper({ bytes: buf, titleHint: file.name.replace(/\.pdf$/i, "") });
   }
 
   async function handleArxivSubmit(e: React.FormEvent) {
     e.preventDefault();
     const raw = arxivInput.trim();
     if (!raw) return;
-    setError(null);
-    setBusy(true);
-    setStage("Fetching paper from arXiv…");
-    try {
-      const res = await fetch(`/api/fetch-arxiv?id=${encodeURIComponent(raw)}`);
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-        throw new Error(body?.error?.message || "Could not fetch that arXiv paper.");
-      }
-      const bytes = await res.arrayBuffer();
-      await processBytes(bytes, `arXiv ${raw}`, "arxiv", raw);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch arXiv PDF.");
-      setBusy(false);
-      setStage("");
-    }
+    await transformFullPaper({ arxivId: raw });
   }
 
   return (
@@ -154,10 +182,10 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
             inputRef.current?.click();
           }
         }}
-        className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-7 text-center transition ${
+        className={`pa-paper-shadow flex cursor-pointer items-center justify-between gap-4 rounded-2xl border bg-white px-6 py-5 text-left transition ${
           dragging
-            ? "border-[#0F766E] bg-[#0F766E]/5"
-            : "border-[#D4D4D8] bg-white hover:border-[#0F766E]"
+            ? "border-[#0F766E] bg-[#F0FDFA]/50"
+            : "border-[#E7E3DA] hover:border-[#0F766E]/60"
         }`}
       >
         <input
@@ -168,56 +196,61 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
           onChange={(e) => void handleFile(e.target.files?.[0])}
         />
         {busy ? (
-          <div className="flex items-center gap-2.5 text-sm font-medium text-[#0F766E]">
+          <div className="flex w-full items-center justify-center gap-2.5 py-2 text-sm font-medium text-[#0F766E]">
             <Loader2 className="h-4 w-4 animate-spin" />
-            <span>{stage || "Processing…"}</span>
+            <span>{stage || "Transforming full paper…"}</span>
           </div>
         ) : (
           <>
-            <div className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-[#F0FDFA] text-[#0F766E]">
-              <Upload className="h-4 w-4" />
+            <div className="flex items-center gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F4F1EA] text-[#0F766E]">
+                <Upload className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-[#18181B]">
+                  Drop any research paper PDF
+                </p>
+                <p className="mt-0.5 text-xs text-[#71717A]">
+                  CS, Physics, Math, Engineering, Economics · Full multi-chapter transformation
+                </p>
+              </div>
             </div>
-            <p className="text-sm font-medium text-[#18181B]">
-              Drop a research paper PDF, or <span className="text-[#0F766E]">browse</span>
-            </p>
-            <p className="mt-1 text-xs text-[#52525B]">
-              CS/ML, physics, math, or economics · Up to 15 MB · Selectable text
-            </p>
+            <span className="hidden shrink-0 rounded-full border border-[#E7E3DA] bg-[#FAF9F6] px-3.5 py-1.5 text-xs font-medium text-[#18181B] sm:inline-block">
+              Browse
+            </span>
           </>
         )}
       </div>
 
-      {/* Inline arXiv fetch */}
-      <form onSubmit={handleArxivSubmit} className="flex items-center gap-2">
+      {/* Seamless arXiv hairline input */}
+      <form onSubmit={handleArxivSubmit} className="flex items-center gap-2 pt-1">
         <input
           type="text"
           value={arxivInput}
           onChange={(e) => setArxivInput(e.target.value)}
           disabled={busy}
-          placeholder="Or paste an arXiv ID or link (e.g., 1706.03762)"
+          placeholder="Or paste any arXiv ID or URL (e.g., 1706.03762, 2301.08222, 2104.12029)"
           aria-label="arXiv paper ID or URL"
-          className="flex-1 rounded-lg border border-[#E4E4E7] bg-white px-3.5 py-2 text-xs text-[#18181B] placeholder:text-[#71717A] focus:border-[#0F766E] focus:outline-none"
+          className="flex-1 rounded-full border border-[#E7E3DA] bg-white/90 px-4 py-2.5 text-xs text-[#18181B] placeholder:text-[#71717A] focus:border-[#0F766E] focus:outline-none"
         />
         <button
           type="submit"
           disabled={busy || !arxivInput.trim()}
-          className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#0D5F59] disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#18181B] px-4 py-2.5 text-xs font-medium text-white transition hover:bg-[#0F766E] disabled:opacity-35"
         >
-          Load
+          Transform
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </form>
 
-      {/* Compact single-line privacy note */}
-      <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#52525B]">
-        <ShieldAlert className="h-3 w-3 shrink-0 text-[#71717A]" />
-        Public papers only — free-tier AI providers may review prompts.
+      <p className="text-center text-[11px] text-[#71717A]">
+        Free-tier Gemini reads native equations, figures &amp; tables — use public papers only.
       </p>
 
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-xs text-[#B91C1C]"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs leading-relaxed text-[#991B1B]"
         >
           {error}
         </div>
