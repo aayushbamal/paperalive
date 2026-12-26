@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
 import { SHOWCASE_PAPERS } from "@/data/showcase";
 import { UploadCard } from "@/components/upload/UploadCard";
+import { AuthStatusLink } from "@/components/auth/AuthStatusLink";
 
 export default function HomePage() {
   const quickLabs = SHOWCASE_PAPERS.filter((p) => p.id !== "attention");
@@ -19,13 +20,14 @@ export default function HomePage() {
           </span>
         </div>
 
-        <nav className="flex items-center gap-6 text-xs font-medium text-[#52525B]">
-          <Link href="/read/attention" className="transition hover:text-[#18181B]">
+        <nav className="flex items-center gap-5 text-xs font-medium text-[#52525B]">
+          <Link href="/read/attention" className="hidden transition hover:text-[#18181B] sm:inline">
             Featured Edition
           </Link>
-          <a href="#labs" className="transition hover:text-[#18181B]">
+          <a href="#labs" className="hidden transition hover:text-[#18181B] sm:inline">
             Live Labs
           </a>
+          <AuthStatusLink />
         </nav>
       </header>
 

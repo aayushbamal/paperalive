@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getEditionPoolSummary } from "@/lib/ai/edition-router";
+import { isUpstashConfigured } from "@/lib/security/distributed-rate-limit";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
 
 export function getHealthPayload(env: NodeJS.ProcessEnv = process.env) {
   let cacheWritable = false;
@@ -28,6 +30,10 @@ export function getHealthPayload(env: NodeJS.ProcessEnv = process.env) {
         env.RECURSIVE_API_KEY?.trim() && env.RECURSIVE_BASE_URL?.trim(),
       ),
       elevenlabs: Boolean(env.ELEVENLABS_API_KEY?.trim()),
+    },
+    services: {
+      supabase: isSupabaseConfigured(env),
+      upstashRedis: isUpstashConfigured(env),
     },
     editionPool: getEditionPoolSummary(env),
     showcaseCount: 4,

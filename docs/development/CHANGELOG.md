@@ -1,5 +1,26 @@
 # CHANGELOG — PaperAlive
 
+## v0.5.0 — 2026-12-26 (SaaS Phases 1–3: Supabase Auth, Library, Storage, Sharing, Progress, Notes, Queue & Distributed Limits)
+- Pushed `v0.4.1` (`1e6e266`) to `https://github.com/aayushbamal/paperalive` prior to SaaS build.
+- Created Supabase project **`paperalive`** (`frkihnowqxhedgxlbwwp`, `ap-south-1`, `ACTIVE_HEALTHY`).
+- Applied migrations `paperalive_saas_v1` and `consolidate_select_rls_policies`:
+  - 7 RLS-enabled tables: `profiles`, `papers` (copyright constraint `visibility = 'private' or arxiv_id is not null`), `editions`, `edition_sections`, `reading_progress`, `margin_notes`, `transform_jobs`.
+  - Auto-profile trigger inside non-exposed `private` schema (`SECURITY DEFINER`, `search_path = ''`, `EXECUTE` revoked from public roles).
+  - Consolidated `SELECT` policies cleanly (`0` security advisor lints, `0` performance `WARN`s).
+  - Private Storage bucket `papers-private` (`public: false`, 15 MB PDF-only, owner-folder RLS for `SELECT/INSERT/UPDATE/DELETE`).
+- **Phase 1 (Auth + Library + Synced Progress):**
+  - Pinned `@supabase/supabase-js` and `@supabase/ssr`.
+  - Added `src/lib/supabase/{config,client,server,proxy}.ts`, Next.js 16 `src/proxy.ts` (`getClaims()` + CDN `Cache-Control: private, no-store`), `src/app/auth/callback/route.ts` (PKCE + open-redirect guard), `src/app/login/page.tsx`, `src/components/auth/AuthStatusLink.tsx`, `src/app/library/page.tsx`, `src/app/settings/page.tsx`, `/api/profile`, and `PUT /api/progress`.
+  - Hackathon-friendly access: `/`, `/read/*`, `/lab/*`, `/share/*` stay 100% open without forced login; only `/library` & `/settings` redirect to `/login?next=...`.
+- **Phase 2 (Cloud Editions + Private PDF Storage + Sharing):**
+  - Added `/api/library`, `/api/library/[editionId]` (`GET` signed URL, `PATCH` visibility strictly for arXiv papers, `DELETE` row + private PDF), `/api/storage/upload` (`%PDF-` magic check, 15 MB cap), `src/app/read/cloud/[id]/page.tsx`, `src/app/share/[slug]/page.tsx`, `src/components/edition/ShareEditionClient.tsx`, and `Save` button in `src/app/read/local/page.tsx`.
+- **Phase 3 (Resumable Jobs + Margin Notes + Distributed Rate Limits):**
+  - Pinned `@upstash/redis` and `@upstash/ratelimit`; added `src/lib/security/distributed-rate-limit.ts` (Upstash Redis sliding window with seamless in-memory fallback when env vars are unset) and wired into `src/lib/api/edition.ts`.
+  - Added `/api/jobs` + `/api/jobs/[jobId]` (persistent Postgres resumable transformation queue wired into `/read/cloud/[id]` and `/library`).
+  - Added `/api/notes` + `src/components/edition/MarginNotesPanel.tsx` (page-tagged notes drawer inside `EditionReader`).
+  - Updated `src/lib/api/health.ts` to expose safe `services: { supabase, upstashRedis }` booleans.
+- Verified: **13/13 Vitest suites (92/92 tests)**, `tsc --noEmit` (exit 0), `next build` (exit 0, 28 routes + `ƒ Proxy`), security grep clean (zero `service_role`, `eval`, `dangerouslySetInnerHTML`), Supabase advisors clean (`0` security lints, `0` performance `WARN`s), Postgres RLS verified `true` on all 7 tables, `papers-private` verified `public: false`, 11/11 live HTTP route/redirect/401 checks passed, live browser QA passed on `/`, `/library` redirect, `/login`, and `/read/attention` (`0` console errors).
+
 ## v0.4.1 — 2026-12-26 (PDF Drawer Fix, Clean Editorial Copy & Multi-Format Export)
 - Fixed 4 root-cause glitches in `PdfPeekDrawer.tsx` & `PDFViewer.tsx`:
   - Removed fake `"peek-only-page-anchor"` dummy anchor that triggered a persistent yellow `"approximate reference"` banner.

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Minus, Plus, FileText, RefreshCw } from "lucide-react";
 import type { SourceAnchor } from "@/lib/schemas/simulation";
 import {
@@ -55,8 +55,6 @@ export function PDFViewer({
   const [userZoomed, setUserZoomed] = useState(false);
   const [pageBaseSize, setPageBaseSize] = useState<{ width: number; height: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [overlays, setOverlays] = useState<ActiveOverlay[]>([]);
-  const [approxNote, setApproxNote] = useState<string | null>(null);
   const [spans, setSpans] = useState<TextSpanInput[]>([]);
   const [renderError, setRenderError] = useState<string | null>(null);
 
@@ -87,17 +85,23 @@ export function PDFViewer({
 
   // Load PDF document when bytes arrive
   useEffect(() => {
-    if (!pdfBytes) {
-      setPdfDoc(null);
-      setNumPages(0);
-      setPageBaseSize(null);
-      return;
-    }
     let cancelled = false;
-    setRenderError(null);
-    setUserZoomed(false);
 
     (async () => {
+      if (!pdfBytes) {
+        await Promise.resolve();
+        if (!cancelled) {
+          setPdfDoc(null);
+          setNumPages(0);
+          setPageBaseSize(null);
+        }
+        return;
+      }
+      await Promise.resolve();
+      if (cancelled) return;
+      setRenderError(null);
+      setUserZoomed(false);
+
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
@@ -155,9 +159,9 @@ export function PDFViewer({
     if (userZoomed || !pageBaseSize?.width || containerWidth < 180) return;
     const fit = Math.max(0.55, Math.min(1.4, (containerWidth - 36) / pageBaseSize.width));
     const rounded = Number(fit.toFixed(2));
-    if (Math.abs(rounded - scale) >= 0.02) {
-      setScale(rounded);
-    }
+    if (Math.abs(rounded - scale) < 0.02) return;
+    const t = window.setTimeout(() => setScale(rounded), 0);
+    return () => window.clearTimeout(t);
   }, [containerWidth, pageBaseSize, userZoomed, scale]);
 
   // Jump once when activeAnchorIds changes (never trap user on manual Next/Prev clicks)
@@ -168,7 +172,8 @@ export function PDFViewer({
     lastAnchorKeyRef.current = key;
     const target = anchors.find((a) => activeAnchorIds.includes(a.id));
     if (target && target.page >= 1 && target.page <= numPages) {
-      setCurrentPage(target.page);
+      const t = window.setTimeout(() => setCurrentPage(target.page), 0);
+      return () => window.clearTimeout(t);
     }
   }, [activeAnchorIds, anchors, numPages]);
 
@@ -277,12 +282,10 @@ export function PDFViewer({
     };
   }, [pdfDoc, currentPage, scale]);
 
-  // Compute highlight boxes ONLY when real anchors exist on the current page
-  useEffect(() => {
+  // Compute highlight boxes purely via useMemo (no cascading setState in effects)
+  const { overlays, approxNote } = useMemo(() => {
     if (!spans.length || !anchors.length || !pageBaseSize) {
-      setOverlays([]);
-      setApproxNote(null);
-      return;
+      return { overlays: [] as ActiveOverlay[], approxNote: null as string | null };
     }
     const pageAnchors = anchors.filter((a) => a.page === currentPage);
     const nextOverlays: ActiveOverlay[] = [];
@@ -301,12 +304,12 @@ export function PDFViewer({
       }
     }
 
-    setOverlays(nextOverlays);
-    setApproxNote(
-      missingActive
+    return {
+      overlays: nextOverlays,
+      approxNote: missingActive
         ? `Page ${missingActive.page} (approximate reference — "${missingActive.shortLabel}")`
         : null,
-    );
+    };
   }, [spans, anchors, currentPage, pageBaseSize, activeAnchorIds]);
 
   // Auto-scroll to active highlight box inside scroll container

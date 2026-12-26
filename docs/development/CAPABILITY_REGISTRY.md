@@ -65,3 +65,5 @@ Per Section 3.D of the project protocol, **nothing below will be installed until
 
 ## 5. Newly Installed Project Dependencies (Verified)
 - `pptxgenjs` (MIT, client-side PPTX OpenXML generator) — dynamically imported in `src/lib/export/edition-export.ts` for lossless `.pptx` export. Installed via `npm.cmd install pptxgenjs` on 2026-12-26; verified cleanly under Next.js 16.5.3 Turbopack and live Chromium download (`1,280,561` bytes).
+- `@supabase/supabase-js` & `@supabase/ssr` (MIT, pinned `--save-exact`) — Auth (`getClaims()` / `getUser()`), Postgres RLS, private Storage (`papers-private`).
+- `@upstash/redis` & `@upstash/ratelimit` (MIT, pinned `--save-exact`) — optional distributed sliding-window rate limiting with seamless local in-memory fallback.

@@ -47,7 +47,8 @@ export default function ShowcaseLabPage() {
   }, [entry]);
 
   useEffect(() => {
-    void loadPdf();
+    const t = window.setTimeout(() => void loadPdf(), 0);
+    return () => window.clearTimeout(t);
   }, [loadPdf]);
 
   if (!entry) {

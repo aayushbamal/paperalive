@@ -18,7 +18,10 @@ import {
   FileCode2,
   Printer,
   Braces,
+  StickyNote,
 } from "lucide-react";
+import { AuthStatusLink } from "@/components/auth/AuthStatusLink";
+import { MarginNotesPanel } from "@/components/edition/MarginNotesPanel";
 import {
   buildEditionHtml,
   buildEditionJson,
@@ -48,12 +51,25 @@ import { TableExplorerBlock } from "@/components/edition/blocks/TableExplorerBlo
 import { PredictCheckBlock } from "@/components/edition/blocks/PredictCheckBlock";
 import { EmbeddedSimBlock } from "@/components/edition/blocks/EmbeddedSimBlock";
 
+export interface ReadingProgressSnapshot {
+  activeSectionId: string;
+  completedSections: string[];
+  scrollPct: number;
+  depthMode: DepthMode;
+}
+
 interface EditionReaderProps {
   edition: InteractiveEdition;
+  cloudEditionId?: string;
   pdfBytes: ArrayBuffer | null;
   pdfLoading?: boolean;
   pdfError?: string | null;
   onRetryPdf?: () => void;
+  initialActiveSectionId?: string;
+  initialDepth?: DepthMode;
+  initialReadSections?: string[];
+  onProgressChange?: (snapshot: ReadingProgressSnapshot) => void;
+  extraHeaderActions?: React.ReactNode;
   onGenerateSection?: (sectionId: string) => Promise<void>;
   onTransformAll?: () => void;
   transformingAll?: boolean;
@@ -84,10 +100,16 @@ const DEPTH_OPTIONS: Array<{ id: DepthMode; label: string }> = [
 
 export function EditionReader({
   edition,
+  cloudEditionId,
   pdfBytes,
   pdfLoading = false,
   pdfError = null,
   onRetryPdf,
+  initialActiveSectionId,
+  initialDepth = "standard",
+  initialReadSections,
+  onProgressChange,
+  extraHeaderActions,
   onGenerateSection,
   onTransformAll,
   transformingAll = false,
@@ -109,7 +131,9 @@ export function EditionReader({
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const restoredScrollRef = useRef(false);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -159,15 +183,32 @@ export function EditionReader({
       setExportingFormat(null);
     }
   }
-  const [depth, setDepth] = useState<DepthMode>("standard");
-  const [activeSectionId, setActiveSectionId] = useState(edition.sections[0]?.id ?? "");
+  const [depth, setDepth] = useState<DepthMode>(initialDepth);
+  const [activeSectionId, setActiveSectionId] = useState(
+    initialActiveSectionId || edition.sections[0]?.id || "",
+  );
   const [peekOpen, setPeekOpen] = useState(false);
   const [peekPage, setPeekPage] = useState(1);
   const [showNarration, setShowNarration] = useState(false);
   const [narrateSeq, setNarrateSeq] = useState(0);
   const [readSet, setReadSet] = useState<Set<string>>(
-    () => new Set([edition.sections[0]?.id ?? ""]),
+    () =>
+      new Set(
+        initialReadSections && initialReadSections.length > 0
+          ? initialReadSections
+          : [edition.sections[0]?.id ?? ""],
+      ),
   );
+
+  // Resume saved chapter once when opening from My Library
+  useEffect(() => {
+    if (restoredScrollRef.current || !initialActiveSectionId) return;
+    restoredScrollRef.current = true;
+    const el = document.getElementById(`section-${initialActiveSectionId}`);
+    if (el) {
+      window.setTimeout(() => el.scrollIntoView({ behavior: "auto", block: "start" }), 120);
+    }
+  }, [initialActiveSectionId]);
 
   // Scroll spy for sticky left chapter rail (tracks every chapter accurately)
   useEffect(() => {
@@ -212,6 +253,17 @@ export function EditionReader({
   const totalReadPct = Math.round(
     (readSet.size / Math.max(1, edition.sections.length)) * 100,
   );
+
+  // Emit reading progress snapshots when connected to cloud persistence
+  useEffect(() => {
+    if (!onProgressChange || !activeSectionId) return;
+    onProgressChange({
+      activeSectionId,
+      completedSections: Array.from(readSet).filter(Boolean),
+      scrollPct: totalReadPct,
+      depthMode: depth,
+    });
+  }, [onProgressChange, activeSectionId, readSet, totalReadPct, depth]);
 
   function openSourcePage(page: number) {
     setPeekPage(page);
@@ -332,7 +384,7 @@ export function EditionReader({
           </div>
 
           {/* Global Reading Depth Switch */}
-          <div className="hidden items-center rounded-full border border-[#E7E3DA] bg-white p-0.5 md:flex">
+          <div className="hidden shrink-0 items-center gap-0.5 rounded-full border border-[#E7E3DA] bg-white p-1 md:flex">
             {DEPTH_OPTIONS.map((opt) => {
               const active = depth === opt.id;
               return (
@@ -340,7 +392,7 @@ export function EditionReader({
                   key={opt.id}
                   type="button"
                   onClick={() => setDepth(opt.id)}
-                  className={`relative rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                  className={`relative whitespace-nowrap rounded-full px-3.5 py-1 text-[11px] font-medium transition ${
                     active ? "text-white" : "text-[#52525B] hover:text-[#18181B]"
                   }`}
                 >
@@ -358,6 +410,18 @@ export function EditionReader({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {extraHeaderActions}
+            {cloudEditionId && (
+              <button
+                type="button"
+                onClick={() => setNotesOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E3DA] bg-white px-3 py-1.5 text-[11px] font-medium text-[#18181B] transition hover:border-[#0F766E] hover:text-[#0F766E]"
+              >
+                <StickyNote className="h-3.5 w-3.5 text-[#0F766E]" />
+                <span className="hidden sm:inline">Notes</span>
+              </button>
+            )}
+            <AuthStatusLink compact />
             {allChaptersReady && (
               <button
                 type="button"
@@ -787,6 +851,21 @@ export function EditionReader({
         onRetry={onRetryPdf ?? (() => {})}
         onClose={() => setPeekOpen(false)}
       />
+
+      {cloudEditionId && (
+        <MarginNotesPanel
+          open={notesOpen}
+          editionId={cloudEditionId}
+          activeSectionId={activeSection?.id ?? ""}
+          activeSectionTitle={activeSection?.title ?? ""}
+          activePage={activeSection?.pageStart ?? 1}
+          onClose={() => setNotesOpen(false)}
+          onJumpPage={(p) => {
+            setNotesOpen(false);
+            openSourcePage(p);
+          }}
+        />
+      )}
     </div>
   );
 }

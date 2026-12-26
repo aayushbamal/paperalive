@@ -40,11 +40,8 @@ export function PdfPeekDrawer({
   onRetry,
   onClose,
 }: PdfPeekDrawerProps) {
-  const [visiblePage, setVisiblePage] = useState(page);
-
-  useEffect(() => {
-    if (open) setVisiblePage(page);
-  }, [open, page]);
+  const [overridePage, setOverridePage] = useState<{ base: number; value: number } | null>(null);
+  const visiblePage = overridePage && overridePage.base === page ? overridePage.value : page;
 
   useEffect(() => {
     if (!open) return;
@@ -123,7 +120,7 @@ export function PdfPeekDrawer({
                 anchors={[]}
                 activeAnchorIds={[]}
                 initialPage={page}
-                onPageChange={setVisiblePage}
+                onPageChange={(p) => setOverridePage({ base: page, value: p })}
               />
             </div>
           </motion.aside>

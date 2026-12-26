@@ -33,6 +33,7 @@ import {
   type InteractiveBlock,
 } from "@/lib/schemas/edition";
 import { validateArxivId } from "@/lib/security/arxiv";
+import { createDistributedRateLimiter } from "@/lib/security/distributed-rate-limit";
 import {
   checkDemoPin,
   createRateLimiter,
@@ -47,8 +48,9 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
-const defaultEditionLimiter = createRateLimiter({
-  windowMs: 60_000,
+const defaultEditionLimiter = createDistributedRateLimiter({
+  prefix: "edition",
+  windowSec: 60,
   maxPerIp: 30,
   dailyCap: parsePositiveInt(process.env.DAILY_ANALYZE_CAP, 120),
 });
@@ -722,11 +724,13 @@ function mapGeminiError(err: unknown): Response {
   );
 }
 
-function checkRateLimit(
+async function checkRateLimit(
   req: Request,
-  limiter: ReturnType<typeof createRateLimiter>,
-): Response | null {
-  const rl = limiter.check(getClientIp(req.headers));
+  limiter:
+    | ReturnType<typeof createRateLimiter>
+    | ReturnType<typeof createDistributedRateLimiter>,
+): Promise<Response | null> {
+  const rl = await limiter.check(getClientIp(req.headers));
   if (rl.allowed) return null;
   return NextResponse.json(
     {
@@ -831,7 +835,7 @@ export async function handleEditionOutline(
     }
   }
 
-  const limited = checkRateLimit(req, limiter);
+  const limited = await checkRateLimit(req, limiter);
   if (limited) return limited;
 
   let rawText: string;
@@ -1060,7 +1064,7 @@ export async function handleEditionSection(
     if (hit) return hit;
   }
 
-  const limited = checkRateLimit(req, limiter);
+  const limited = await checkRateLimit(req, limiter);
   if (limited) return limited;
 
   const useMultiProviderText = hasUsableSectionText && !deps.geminiPdfCaller;

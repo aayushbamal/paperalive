@@ -71,3 +71,12 @@
 - [x] T9.7 Removed all user-facing AI/model/provider badges & copy from UI (`EditionReader`, `UploadCard`, `local/page`)
 - [x] T9.8 Installed `pptxgenjs` & built lossless multi-format export (`PPTX`, `HTML`, `Markdown`, `Print / PDF`, `JSON`) turning `Transform all chapters` into `Export edition ▾` when complete
 - [x] T9.9 Verification green: 12/12 suites (88/88 tests), `tsc --noEmit`, `next build`, security/text audits clean, live browser QA downloaded 1.28 MB `.pptx` & verified Source PDF pages 1→2→3
+
+## Phase 10 — Full-Stack SaaS Phases 1–3 (`v0.5.0`, Phase 4 Deferred)
+- [x] T10.1 Committed & pushed `v0.4.1` (`1e6e266`) to GitHub `main`
+- [x] T10.2 Provisioned Supabase project `paperalive` (`ap-south-1`), applied RLS-locked 7-table schema + private `papers-private` PDF bucket (`0` security lints, `0` performance `WARN`s)
+- [x] T10.3 Phase 1: Auth (`src/proxy.ts`, `/login`, `/auth/callback`, `AuthStatusLink`), `/library`, `/settings`, `PUT /api/progress` (no login wall on public editions)
+- [x] T10.4 Phase 2: `/api/library`, `/api/library/[editionId]`, `/api/storage/upload`, `/read/cloud/[id]`, `/share/[slug]`, and `Save` button in `/read/local`
+- [x] T10.5 Phase 3: Upstash Redis rate-limiter adapter (in-memory fallback), `/api/jobs` resumable queue, `/api/notes` + `MarginNotesPanel`
+- [x] T10.6 Verification green: 13/13 suites (92/92 tests), `tsc --noEmit`, `next build`, security grep clean, 11/11 HTTP guard checks passed, live browser QA clean (`0` console errors)
+- [ ] T10.7 Phase 4 (deferred by user): Commercial API swap, Stripe billing, public Vercel deploy

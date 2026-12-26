@@ -19,7 +19,7 @@ export function InteractiveVisualBlockView({
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    setRuntimeError(null);
+    const t = window.setTimeout(() => setRuntimeError(null), 0);
     const onMessage = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
       const parsed = CustomSimMessageSchema.safeParse(event.data);
@@ -29,7 +29,10 @@ export function InteractiveVisualBlockView({
       }
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("message", onMessage);
+    };
   }, [block.html]);
 
   const heightPx = expanded ? Math.min(680, block.height + 180) : block.height;

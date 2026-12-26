@@ -18,3 +18,6 @@
    - Reset on server restart; suitable for local/single-instance MVP (Redis/Upstash planned for v2 if publicly scaled).
 6. **Left chapter rail & right Margin Glossary breakpoint:**
    - Both rails appear cleanly at `xl` (`1440×900`); narrower desktop viewports (`1280×900`) hide the side rails to keep reading width spacious.
+7. **Optional Upstash Redis & Vercel env setup:**
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are blank locally (distributed limiter falls back cleanly to in-memory).
+   - Phase 4 (Stripe billing + moving off non-commercial NVIDIA prototyping keys before commercial launch) is intentionally deferred.

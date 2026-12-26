@@ -40,7 +40,8 @@ export default function ReadEditionPage() {
   }, [edition]);
 
   useEffect(() => {
-    void loadPdf();
+    const t = window.setTimeout(() => void loadPdf(), 0);
+    return () => window.clearTimeout(t);
   }, [loadPdf]);
 
   if (!edition) {
