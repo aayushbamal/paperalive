@@ -6,12 +6,19 @@ import {
   buildSectionBlocksPrompt,
 } from "@/lib/ai/edition-prompts";
 import {
+  callEditionRouter,
+  MissingEditionProviderError,
+  type EditionRouterOptions,
+  type EditionRouterResult,
+} from "@/lib/ai/edition-router";
+import {
   callGeminiWithPdf,
   hashPdfBytes,
   MissingGeminiKeyError,
   type GeminiPdfClientFactory,
 } from "@/lib/ai/gemini-pdf";
 import { extractJsonObject } from "@/lib/ai/providers";
+import { injectSandboxCsp } from "@/lib/api/custom-sim";
 import { handleFetchArxiv } from "@/lib/api/fetch-arxiv";
 import {
   getDefaultCacheRoot,
@@ -42,9 +49,11 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
 
 const defaultEditionLimiter = createRateLimiter({
   windowMs: 60_000,
-  maxPerIp: 10,
-  dailyCap: parsePositiveInt(process.env.DAILY_ANALYZE_CAP, 40),
+  maxPerIp: 30,
+  dailyCap: parsePositiveInt(process.env.DAILY_ANALYZE_CAP, 120),
 });
+
+const MIN_SECTION_TEXT_CHARS = 80;
 
 export type GeminiPdfCaller = (
   pdfBytes: Uint8Array,
@@ -52,11 +61,17 @@ export type GeminiPdfCaller = (
   opts?: { env?: NodeJS.ProcessEnv; timeoutMs?: number },
 ) => Promise<{ text: string; provider: "gemini" }>;
 
+export type EditionRouterCaller = (
+  prompt: string,
+  opts?: EditionRouterOptions,
+) => Promise<EditionRouterResult>;
+
 export interface EditionDeps {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   geminiClientFactory?: GeminiPdfClientFactory;
   geminiPdfCaller?: GeminiPdfCaller;
+  editionRouterCaller?: EditionRouterCaller;
   cacheRoot?: string;
   rateLimiter?: ReturnType<typeof createRateLimiter>;
 }
@@ -66,26 +81,37 @@ const OutlineJsonRequestSchema = z.object({
   title: z.string().max(160).optional(),
 });
 
-const SectionJsonRequestSchema = z.object({
-  arxivId: z.string().min(1).max(200),
-  pdfHash: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
-  outline: EditionOutlineSchema,
-  sectionId: z.string().min(1).max(64),
-});
+const SectionJsonRequestSchema = z
+  .object({
+    arxivId: z.string().min(1).max(200).optional(),
+    pdfHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    outline: EditionOutlineSchema,
+    sectionId: z.string().min(1).max(64),
+    sectionText: z.string().max(180_000).optional(),
+    workerSlot: z.number().int().min(0).max(32).optional(),
+  })
+  .refine(
+    (data) =>
+      Boolean(data.arxivId) ||
+      (Boolean(data.pdfHash) &&
+        typeof data.sectionText === "string" &&
+        data.sectionText.trim().length >= MIN_SECTION_TEXT_CHARS),
+    { message: "Provide either arxivId or pdfHash with extracted sectionText." },
+  );
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
 function getOutlineCacheKey(pdfHash: string): string {
-  return sha256Hex(`outline:v2:${pdfHash}`);
+  return sha256Hex(`outline:v3:${pdfHash}`);
 }
 
 function getSectionCacheKey(pdfHash: string, sectionId: string): string {
-  return sha256Hex(`section:v2:${pdfHash}:${sectionId}`);
+  return sha256Hex(`section:v3:${pdfHash}:${sectionId}`);
 }
 
 function hasPdfMagic(bytes: Uint8Array): boolean {
@@ -314,47 +340,351 @@ function validateBlockExpressions(blocks: InteractiveBlock[]): string[] {
   return issues;
 }
 
+function clipStr(val: unknown, max: number, fallback = ""): string {
+  if (typeof val !== "string") return fallback;
+  const trimmed = val.trim();
+  if (!trimmed) return fallback;
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+
+function sanitizeTaxonomyNode(raw: unknown, depth = 0): unknown {
+  if (!raw || typeof raw !== "object" || depth > 5) return null;
+  const n = raw as Record<string, unknown>;
+  const children = Array.isArray(n.children)
+    ? n.children
+        .slice(0, 10)
+        .map((c) => sanitizeTaxonomyNode(c, depth + 1))
+        .filter((c): c is NonNullable<typeof c> => c !== null)
+    : undefined;
+  return {
+    id: clipStr(n.id, 48, `tax-${depth}-${Math.random().toString(36).slice(2, 6)}`),
+    label: clipStr(n.label, 80, "Concept"),
+    tag: n.tag ? clipStr(n.tag, 36) : undefined,
+    summary: clipStr(n.summary, 360, "—"),
+    details: n.details ? clipStr(n.details, 600) : undefined,
+    examples: Array.isArray(n.examples)
+      ? n.examples.slice(0, 8).map((e) => clipStr(String(e ?? ""), 80)).filter(Boolean)
+      : undefined,
+    pros: n.pros ? clipStr(n.pros, 240) : undefined,
+    cons: n.cons ? clipStr(n.cons, 240) : undefined,
+    children: children && children.length > 0 ? children : undefined,
+  };
+}
+
+function sanitizeSectionPayload(
+  raw: unknown,
+  expectedSectionId: string,
+  pageCount: number,
+): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  const copy: Record<string, unknown> = { ...obj };
+
+  if (
+    typeof copy.sectionId === "string" &&
+    copy.sectionId.trim().toLowerCase() === expectedSectionId.toLowerCase()
+  ) {
+    copy.sectionId = expectedSectionId;
+  }
+
+  if (!Array.isArray(copy.blocks)) return copy;
+
+  copy.blocks = copy.blocks
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
+    .slice(0, 20)
+    .map((item, bIdx) => {
+    const b = { ...item };
+    b.id = clipStr(b.id, 64, `block-${bIdx + 1}`);
+    if (typeof b.page === "number" && Number.isFinite(b.page)) {
+      b.page = Math.min(Math.max(1, Math.round(b.page)), pageCount);
+    } else if ("page" in b) {
+      delete b.page;
+    }
+
+    switch (b.type) {
+      case "prose": {
+        if ("heading" in b) b.heading = clipStr(b.heading, 160) || undefined;
+        if ("quote" in b) b.quote = clipStr(b.quote, 360) || undefined;
+        if ("sidenote" in b) b.sidenote = clipStr(b.sidenote, 480) || undefined;
+        if (b.depth && typeof b.depth === "object") {
+          const d = b.depth as Record<string, unknown>;
+          b.depth = {
+            intuition: clipStr(d.intuition, 4000),
+            standard: clipStr(d.standard, 5000),
+            deep: clipStr(d.deep, 6000),
+          };
+        }
+        break;
+      }
+      case "symbol_equation": {
+        b.label = clipStr(b.label, 140, "Equation");
+        b.latex = clipStr(b.latex, 900);
+        b.summary = clipStr(b.summary, 480);
+        if (Array.isArray(b.symbols)) {
+          b.symbols = b.symbols.slice(0, 12).map((sym) => {
+            if (!sym || typeof sym !== "object") return sym;
+            const s = sym as Record<string, unknown>;
+            return {
+              ...s,
+              symbol: clipStr(s.symbol, 64),
+              latex: s.latex ? clipStr(s.latex, 100) : undefined,
+              name: clipStr(s.name, 80),
+              meaning: clipStr(s.meaning, 360),
+              shapeOrUnit: s.shapeOrUnit ? clipStr(s.shapeOrUnit, 80) : undefined,
+              whyItMatters: s.whyItMatters ? clipStr(s.whyItMatters, 320) : undefined,
+            };
+          });
+        }
+        break;
+      }
+      case "scrubbable_prose": {
+        b.title = clipStr(b.title, 160);
+        b.lead = clipStr(b.lead, 360);
+        b.insightTemplate = clipStr(b.insightTemplate, 480);
+        if (Array.isArray(b.variables)) {
+          b.variables = b.variables.slice(0, 5).map((v) => {
+            if (!v || typeof v !== "object") return v;
+            const vr = v as Record<string, unknown>;
+            return {
+              ...vr,
+              label: clipStr(vr.label, 56),
+              unit: vr.unit ? clipStr(vr.unit, 20) : undefined,
+            };
+          });
+        }
+        if (Array.isArray(b.outputs)) {
+          b.outputs = b.outputs.slice(0, 6).map((o) => {
+            if (!o || typeof o !== "object") return o;
+            const out = o as Record<string, unknown>;
+            return {
+              ...out,
+              label: clipStr(out.label, 80),
+              unit: out.unit ? clipStr(out.unit, 20) : undefined,
+            };
+          });
+        }
+        break;
+      }
+      case "step_walkthrough": {
+        b.title = clipStr(b.title, 160);
+        if ("subtitle" in b) b.subtitle = clipStr(b.subtitle, 300) || undefined;
+        if (Array.isArray(b.steps)) {
+          b.steps = b.steps.slice(0, 12).map((st, idx) => {
+            if (!st || typeof st !== "object") return st;
+            const s = st as Record<string, unknown>;
+            return {
+              ...s,
+              id: clipStr(s.id, 48, `step-${idx + 1}`),
+              tag: clipStr(s.tag, 40, `Step ${idx + 1}`),
+              title: clipStr(s.title, 120),
+              explanation: clipStr(s.explanation, 900),
+              latex: s.latex ? clipStr(s.latex, 420) : undefined,
+              exampleIO: s.exampleIO ? clipStr(s.exampleIO, 320) : undefined,
+              whyNeeded: clipStr(s.whyNeeded, 420),
+            };
+          });
+        }
+        break;
+      }
+      case "concept_diagram": {
+        b.title = clipStr(b.title, 160);
+        if ("subtitle" in b) b.subtitle = clipStr(b.subtitle, 300) || undefined;
+        if (Array.isArray(b.nodes)) {
+          b.nodes = b.nodes.slice(0, 12).map((nd, idx) => {
+            if (!nd || typeof nd !== "object") return nd;
+            const n = nd as Record<string, unknown>;
+            return {
+              ...n,
+              id: clipStr(n.id, 48, `node-${idx + 1}`),
+              label: clipStr(n.label, 64),
+              role: clipStr(n.role, 48, "Stage"),
+              input: clipStr(n.input, 180, "—"),
+              transform: clipStr(n.transform, 360, "—"),
+              output: clipStr(n.output, 180, "—"),
+              ifRemoved: clipStr(n.ifRemoved, 320, "Degrades pipeline behavior."),
+              lane: n.lane === "compare" ? "compare" : "primary",
+            };
+          });
+        }
+        break;
+      }
+      case "flowchart": {
+        b.title = clipStr(b.title, 160, "Flowchart");
+        if ("subtitle" in b) b.subtitle = clipStr(b.subtitle, 300) || undefined;
+        b.direction = b.direction === "LR" ? "LR" : "TB";
+        const validKinds = new Set(["start", "process", "decision", "data", "end"]);
+        if (Array.isArray(b.nodes)) {
+          b.nodes = b.nodes.slice(0, 14).map((nd, idx) => {
+            if (!nd || typeof nd !== "object") return nd;
+            const n = nd as Record<string, unknown>;
+            return {
+              ...n,
+              id: clipStr(n.id, 48, `n-${idx + 1}`),
+              label: clipStr(n.label, 80, `Step ${idx + 1}`),
+              kind:
+                typeof n.kind === "string" && validKinds.has(n.kind)
+                  ? n.kind
+                  : "process",
+              layer:
+                typeof n.layer === "number" && Number.isFinite(n.layer)
+                  ? Math.min(8, Math.max(0, Math.round(n.layer)))
+                  : undefined,
+              summary: clipStr(n.summary, 360, "—"),
+              details: n.details ? clipStr(n.details, 700) : undefined,
+              example: n.example ? clipStr(n.example, 260) : undefined,
+              caveat: n.caveat ? clipStr(n.caveat, 260) : undefined,
+            };
+          });
+        }
+        if (Array.isArray(b.edges)) {
+          b.edges = b.edges.slice(0, 24).map((ed) => {
+            if (!ed || typeof ed !== "object") return ed;
+            const e = ed as Record<string, unknown>;
+            return {
+              from: clipStr(e.from, 48),
+              to: clipStr(e.to, 48),
+              label: e.label ? clipStr(e.label, 48) : undefined,
+              dashed: Boolean(e.dashed),
+            };
+          });
+        }
+        break;
+      }
+      case "taxonomy_tree": {
+        b.title = clipStr(b.title, 160, "Taxonomy");
+        if ("subtitle" in b) b.subtitle = clipStr(b.subtitle, 300) || undefined;
+        b.root = sanitizeTaxonomyNode(b.root, 0);
+        break;
+      }
+      case "interactive_visual": {
+        b.title = clipStr(b.title, 160, "Interactive Diagram");
+        b.caption = clipStr(b.caption, 360, "Explore the concept interactively.");
+        if ("interactionHint" in b) {
+          b.interactionHint = clipStr(b.interactionHint, 200) || undefined;
+        }
+        b.height =
+          typeof b.height === "number" && Number.isFinite(b.height)
+            ? Math.min(640, Math.max(220, Math.round(b.height)))
+            : 380;
+        if (typeof b.html === "string" && b.html.trim().length > 0) {
+          b.html = injectSandboxCsp(b.html);
+        }
+        break;
+      }
+      case "table_explorer": {
+        b.title = clipStr(b.title, 160);
+        b.caption = clipStr(b.caption, 360);
+        b.metricLabel = clipStr(b.metricLabel, 80, "Score");
+        if ("metricUnit" in b) b.metricUnit = clipStr(b.metricUnit, 32) || undefined;
+        if (typeof b.higherIsBetter !== "boolean") b.higherIsBetter = true;
+        const cols = Array.isArray(b.columns)
+          ? b.columns.slice(0, 8).map((c) => clipStr(c, 48, "Col"))
+          : [];
+        b.columns = cols;
+        if (Array.isArray(b.rows)) {
+          b.rows = b.rows.slice(0, 24).map((row, rIdx) => {
+            if (!row || typeof row !== "object") return row;
+            const r = row as Record<string, unknown>;
+            const rawVals = Array.isArray(r.values)
+              ? r.values.map((v) => clipStr(String(v ?? "—"), 80, "—"))
+              : [];
+            const vals =
+              cols.length > 0
+                ? cols.map((_, cIdx) => rawVals[cIdx] ?? "—")
+                : rawVals.slice(0, 8);
+            return {
+              ...r,
+              id: clipStr(r.id, 48, `row-${rIdx + 1}`),
+              label: clipStr(r.label, 100),
+              values: vals,
+              numericScore:
+                typeof r.numericScore === "number" && Number.isFinite(r.numericScore)
+                  ? r.numericScore
+                  : undefined,
+              note: clipStr(r.note, 480),
+              tag: r.tag ? clipStr(r.tag, 36) : undefined,
+            };
+          });
+        }
+        break;
+      }
+      case "predict_check": {
+        b.prompt = clipStr(b.prompt, 360);
+        if (Array.isArray(b.options)) {
+          b.options = b.options.slice(0, 4).map((opt, oIdx) => {
+            if (!opt || typeof opt !== "object") return opt;
+            const o = opt as Record<string, unknown>;
+            return {
+              ...o,
+              id: clipStr(o.id, 24, `opt-${oIdx + 1}`),
+              label: clipStr(o.label, 220),
+              feedback: clipStr(o.feedback, 420),
+            };
+          });
+        }
+        break;
+      }
+    }
+
+    return b;
+  });
+
+  return copy;
+}
+
+function buildSectionRepairPrompt(
+  rawText: string,
+  errorSummary: string,
+  expectedSectionId: string,
+  hasTextExcerpt = false,
+): string {
+  const safeRaw = rawText.length > 30_000 ? rawText.slice(0, 30_000) : rawText;
+  const safeError =
+    errorSummary.length > 4_000 ? errorSummary.slice(0, 4_000) : errorSummary;
+  const sourceRef = hasTextExcerpt ? "the original paper excerpt" : "the attached PDF";
+
+  return `The following JSON failed validation for section "${expectedSectionId}".
+
+VALIDATION ERRORS:
+${safeError}
+
+PREVIOUS JSON:
+${safeRaw}
+
+TASK:
+Fix every validation error while preserving factual accuracy from ${sourceRef}. Keep "sectionId" strictly equal to "${expectedSectionId}". If an embedded_sim or scrubbable_prose expression failed validation, replace it with a safe scalar mathjs expression (or drop only that block if a better prose/table/walkthrough block fits better).
+Return ONLY the corrected valid JSON object (no markdown fences, no commentary).`;
+}
+
 function validateSectionPayload(
   raw: unknown,
   expectedSectionId: string,
   pageCount: number,
 ):
   | { ok: true; sectionId: string; blocks: InteractiveBlock[] }
-  | { ok: false; error: string } {
-  if (
-    raw &&
-    typeof raw === "object" &&
-    "blocks" in raw &&
-    Array.isArray((raw as { blocks: unknown }).blocks)
-  ) {
-    for (const block of (raw as { blocks: unknown[] }).blocks) {
-      if (block && typeof block === "object" && "page" in block) {
-        const rawPage = (block as { page: unknown }).page;
-        if (typeof rawPage === "number" && Number.isFinite(rawPage)) {
-          (block as { page: number }).page = Math.min(
-            Math.max(1, Math.round(rawPage)),
-            pageCount,
-          );
-        }
-      }
-    }
-  }
+  | { ok: false; kind: "schema" | "unsafe_expr"; error: string } {
+  const sanitized = sanitizeSectionPayload(raw, expectedSectionId, pageCount);
 
-  const parsed = SectionGenerationResponseSchema.safeParse(raw);
+  const parsed = SectionGenerationResponseSchema.safeParse(sanitized);
   if (!parsed.success) {
-    return { ok: false, error: summarizeZodError(parsed.error.issues) };
+    return {
+      ok: false,
+      kind: "schema",
+      error: summarizeZodError(parsed.error.issues),
+    };
   }
 
   if (parsed.data.sectionId !== expectedSectionId) {
     return {
       ok: false,
+      kind: "schema",
       error: `sectionId mismatch: expected "${expectedSectionId}", got "${parsed.data.sectionId}"`,
     };
   }
 
   const exprIssues = validateBlockExpressions(parsed.data.blocks);
   if (exprIssues.length > 0) {
-    return { ok: false, error: exprIssues.join("; ") };
+    return { ok: false, kind: "unsafe_expr", error: exprIssues.join("; ") };
   }
 
   return {
@@ -380,7 +710,7 @@ function invokeGeminiPdf(
 }
 
 function mapGeminiError(err: unknown): Response {
-  if (err instanceof MissingGeminiKeyError) {
+  if (err instanceof MissingGeminiKeyError || err instanceof MissingEditionProviderError) {
     return NextResponse.json(
       { error: err.message, code: err.code },
       { status: 503 },
@@ -577,6 +907,8 @@ export async function handleEditionSection(
   let pdfHash: string | undefined;
   let pdfBytes: Uint8Array | undefined;
   let arxivIdToFetch: string | undefined;
+  let sectionText: string | undefined;
+  let workerSlot: number | undefined;
 
   if (contentType.includes("multipart/form-data")) {
     let formData: FormData;
@@ -631,6 +963,16 @@ export async function handleEditionSection(
       );
     }
     sectionId = rawSectionId.trim();
+
+    const rawSectionText = formData.get("sectionText");
+    if (typeof rawSectionText === "string" && rawSectionText.trim()) {
+      sectionText = rawSectionText.slice(0, 180_000);
+    }
+    const rawSlot = formData.get("workerSlot");
+    if (typeof rawSlot === "string" && /^\d+$/.test(rawSlot.trim())) {
+      const slotNum = Number(rawSlot.trim());
+      if (slotNum >= 0 && slotNum <= 32) workerSlot = slotNum;
+    }
   } else {
     let body: unknown;
     try {
@@ -658,6 +1000,8 @@ export async function handleEditionSection(
     sectionId = parsedReq.data.sectionId;
     pdfHash = parsedReq.data.pdfHash;
     arxivIdToFetch = parsedReq.data.arxivId;
+    sectionText = parsedReq.data.sectionText;
+    workerSlot = parsedReq.data.workerSlot;
   }
 
   const section = outline.sections.find((s) => s.id === sectionId);
@@ -668,25 +1012,37 @@ export async function handleEditionSection(
     );
   }
 
+  const readSectionCache = (hash: string) => {
+    const cached = readCachedJson<Record<string, unknown>>(
+      getSectionCacheKey(hash, sectionId),
+      cacheRoot,
+    );
+    if (cached === null) return null;
+    const validCached = validateSectionPayload(
+      cached,
+      section.id,
+      outline.meta.pageCount,
+    );
+    if (!validCached.ok) return null;
+    return NextResponse.json({
+      sectionId: validCached.sectionId,
+      blocks: validCached.blocks,
+      provider: typeof cached.provider === "string" ? cached.provider : "cache",
+      model: typeof cached.model === "string" ? cached.model : undefined,
+      latencyMs: typeof cached.latencyMs === "number" ? cached.latencyMs : undefined,
+      cacheHit: true,
+    });
+  };
+
   if (pdfHash) {
-    const cached = readCachedJson<unknown>(getSectionCacheKey(pdfHash, sectionId), cacheRoot);
-    if (cached !== null) {
-      const validCached = validateSectionPayload(
-        cached,
-        section.id,
-        outline.meta.pageCount,
-      );
-      if (validCached.ok) {
-        return NextResponse.json({
-          sectionId: validCached.sectionId,
-          blocks: validCached.blocks,
-          cacheHit: true,
-        });
-      }
-    }
+    const hit = readSectionCache(pdfHash);
+    if (hit) return hit;
   }
 
-  if (!pdfBytes) {
+  const hasUsableSectionText =
+    typeof sectionText === "string" && sectionText.trim().length >= MIN_SECTION_TEXT_CHARS;
+
+  if (!pdfBytes && (!hasUsableSectionText || deps.geminiPdfCaller)) {
     const fetched = await fetchArxivPdfBytes(arxivIdToFetch!, deps.fetchImpl);
     if (!fetched.ok) return fetched.response;
     pdfBytes = fetched.bytes;
@@ -700,59 +1056,106 @@ export async function handleEditionSection(
     pdfHash = actualHash;
 
     // Re-check cache after hashing when the caller omitted pdfHash
-    const cached = readCachedJson<unknown>(getSectionCacheKey(pdfHash, sectionId), cacheRoot);
-    if (cached !== null) {
-      const validCached = validateSectionPayload(
-        cached,
-        section.id,
-        outline.meta.pageCount,
-      );
-      if (validCached.ok) {
-        return NextResponse.json({
-          sectionId: validCached.sectionId,
-          blocks: validCached.blocks,
-          cacheHit: true,
-        });
-      }
-    }
+    const hit = readSectionCache(pdfHash);
+    if (hit) return hit;
   }
 
   const limited = checkRateLimit(req, limiter);
   if (limited) return limited;
 
-  let rawText: string;
-  try {
-    const result = await invokeGeminiPdf(
-      pdfBytes,
-      buildSectionBlocksPrompt(outline, section),
+  const useMultiProviderText = hasUsableSectionText && !deps.geminiPdfCaller;
+  const invokeTextRouter = (
+    prompt: string,
+    extra?: { excludeLaneId?: string; preferProvider?: "gemini" },
+  ) => {
+    const caller = deps.editionRouterCaller ?? callEditionRouter;
+    return caller(prompt, {
       env,
-      deps,
-    );
-    rawText = result.text;
+      fetchImpl: deps.fetchImpl,
+      workerSlot,
+      excludeLaneId: extra?.excludeLaneId,
+      preferProvider: extra?.preferProvider,
+    });
+  };
+
+  let rawText: string;
+  let usedProvider: string;
+  let usedModel: string | undefined;
+  let usedLaneId: string | undefined;
+  let usedLatencyMs: number | undefined;
+  const callStart = Date.now();
+
+  try {
+    if (useMultiProviderText) {
+      const result = await invokeTextRouter(
+        buildSectionBlocksPrompt(outline, section, sectionText),
+      );
+      rawText = result.text;
+      usedProvider = result.provider;
+      usedModel = result.model;
+      usedLaneId = result.laneId;
+      usedLatencyMs = result.latencyMs;
+    } else {
+      const result = await invokeGeminiPdf(
+        pdfBytes!,
+        buildSectionBlocksPrompt(outline, section),
+        env,
+        deps,
+      );
+      rawText = result.text;
+      usedProvider = result.provider;
+      usedModel = env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+      usedLatencyMs = Date.now() - callStart;
+    }
   } catch (err) {
     return mapGeminiError(err);
   }
 
-  const jsonText = extractJsonObject(rawText);
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(jsonText);
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error: "Generated section was not valid JSON",
-        code: "INVALID_SECTION",
-        details: err instanceof Error ? err.message : "parse error",
-      },
-      { status: 502 },
-    );
+  const parseAndValidate = (text: string) => {
+    const jsonText = extractJsonObject(text);
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(jsonText);
+    } catch (err) {
+      return {
+        ok: false as const,
+        kind: "schema" as const,
+        error: `Invalid JSON syntax: ${err instanceof Error ? err.message : "parse error"}`,
+      };
+    }
+    return validateSectionPayload(parsedJson, section.id, outline.meta.pageCount);
+  };
+
+  let validation = parseAndValidate(rawText);
+  // Fail closed immediately on unsafe expressions; retry once only on JSON/schema drift
+  if (!validation.ok && validation.kind === "schema") {
+    try {
+      const repairPrompt = buildSectionRepairPrompt(
+        rawText,
+        validation.error,
+        section.id,
+        useMultiProviderText,
+      );
+      if (useMultiProviderText) {
+        const repair = await invokeTextRouter(repairPrompt, {
+          excludeLaneId: usedLaneId,
+          preferProvider: "gemini",
+        });
+        usedProvider = repair.provider;
+        usedModel = repair.model;
+        usedLatencyMs = (usedLatencyMs ?? 0) + repair.latencyMs;
+        validation = parseAndValidate(repair.text);
+      } else {
+        const repair = await invokeGeminiPdf(pdfBytes!, repairPrompt, env, deps);
+        usedProvider = repair.provider;
+        usedLatencyMs = Date.now() - callStart;
+        validation = parseAndValidate(repair.text);
+      }
+    } catch (err) {
+      return mapGeminiError(err);
+    }
   }
 
-  const validation = validateSectionPayload(
-    parsedJson,
-    section.id,
-    outline.meta.pageCount,
-  );
   if (!validation.ok) {
     return NextResponse.json(
       {
@@ -767,6 +1170,9 @@ export async function handleEditionSection(
   const payload = {
     sectionId: validation.sectionId,
     blocks: validation.blocks,
+    provider: usedProvider,
+    model: usedModel,
+    latencyMs: usedLatencyMs,
   };
   writeCachedJson(getSectionCacheKey(pdfHash!, sectionId), payload, cacheRoot);
 

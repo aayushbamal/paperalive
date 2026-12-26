@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import { GoogleGenAI, type Content } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 
-const DEFAULT_TIMEOUT_MS = 45_000;
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_GEMINI_MODEL = "gemini-3.6-flash";
+const DEFAULT_TIMEOUT_MS = 60_000;
+const MAX_OUTPUT_TOKENS = 32_768;
 
 export class MissingGeminiKeyError extends Error {
   readonly code = "GEMINI_KEY_REQUIRED" as const;
 
-  constructor(
-    message = "GEMINI_API_KEY is required for full-paper native PDF analysis.",
-  ) {
+  constructor(message = "GEMINI_API_KEY is required for native PDF analysis.") {
     super(message);
     this.name = "MissingGeminiKeyError";
   }
@@ -19,9 +19,16 @@ export interface GeminiPdfClientLike {
   models: {
     generateContent(params: {
       model: string;
-      contents: Content[];
-      config?: {
-        responseMimeType?: string;
+      contents: Array<{
+        role: string;
+        parts: Array<
+          | { inlineData: { mimeType: string; data: string } }
+          | { text: string }
+        >;
+      }>;
+      config: {
+        responseMimeType: string;
+        maxOutputTokens?: number;
         abortSignal?: AbortSignal;
       };
     }): Promise<{ text?: string | null }>;
@@ -32,8 +39,9 @@ export type GeminiPdfClientFactory = (apiKey: string) => GeminiPdfClientLike;
 
 export interface CallGeminiPdfOptions {
   env?: NodeJS.ProcessEnv;
-  geminiClientFactory?: GeminiPdfClientFactory;
   timeoutMs?: number;
+  maxOutputTokens?: number;
+  geminiClientFactory?: GeminiPdfClientFactory;
 }
 
 export interface GeminiPdfResult {
@@ -47,8 +55,15 @@ export function hashPdfBytes(bytes: Uint8Array): string {
 }
 
 function redactSecret(message: string, secret: string): string {
-  if (!secret || secret.length < 4) return message;
+  if (!secret) return message;
   return message.split(secret).join("[REDACTED]");
+}
+
+function isRetryableModelError(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  if (status === 429 || status === 503 || status === 504 || status === 404) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /503|429|high demand|overloaded|aborted|timeout/i.test(msg);
 }
 
 export async function callGeminiWithPdf(
@@ -62,49 +77,70 @@ export async function callGeminiWithPdf(
     throw new MissingGeminiKeyError();
   }
 
-  const model = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const primaryModel = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const candidateModels =
+    primaryModel === FALLBACK_GEMINI_MODEL
+      ? [primaryModel]
+      : [primaryModel, FALLBACK_GEMINI_MODEL];
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxOutputTokens = opts.maxOutputTokens ?? MAX_OUTPUT_TOKENS;
+  const factory: GeminiPdfClientFactory =
+    opts.geminiClientFactory ??
+    ((key) => new GoogleGenAI({ apiKey: key }) as unknown as GeminiPdfClientLike);
+
+  const client = factory(apiKey);
   const base64Pdf = Buffer.from(
     pdfBytes.buffer,
     pdfBytes.byteOffset,
     pdfBytes.byteLength,
   ).toString("base64");
 
-  const client: GeminiPdfClientLike = opts.geminiClientFactory
-    ? opts.geminiClientFactory(apiKey)
-    : new GoogleGenAI({ apiKey });
-
-  try {
-    const response = await client.models.generateContent({
-      model,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              inlineData: {
-                mimeType: "application/pdf",
-                data: base64Pdf,
+  let lastError: unknown;
+  for (let i = 0; i < candidateModels.length; i++) {
+    const model = candidateModels[i];
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  mimeType: "application/pdf",
+                  data: base64Pdf,
+                },
               },
-            },
-            { text: prompt },
-          ],
+              {
+                text: prompt,
+              },
+            ],
+          },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          maxOutputTokens,
+          abortSignal: AbortSignal.timeout(timeoutMs),
         },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        abortSignal: AbortSignal.timeout(timeoutMs),
-      },
-    });
+      });
 
-    const text = response.text?.trim() ?? "";
-    if (!text) {
-      throw new Error("Empty response text from Gemini");
+      const text = response.text?.trim();
+      if (!text) {
+        throw new Error(`Gemini (${model}) returned an empty response.`);
+      }
+      return { text, provider: "gemini", model };
+    } catch (err) {
+      lastError = err;
+      if (i < candidateModels.length - 1 && isRetryableModelError(err)) {
+        continue;
+      }
+      break;
     }
-
-    return { text, provider: "gemini", model };
-  } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err);
-    throw new Error(`gemini: ${redactSecret(raw, apiKey).slice(0, 240)}`);
   }
+
+  const safeMsg = redactSecret(
+    lastError instanceof Error ? lastError.message : "Gemini PDF request failed",
+    apiKey,
+  );
+  throw new Error(safeMsg);
 }

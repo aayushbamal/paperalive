@@ -61,4 +61,7 @@ Per Section 3.D of the project protocol, **nothing below will be installed until
 | **Git (`Git.Git`)** | Version control, safe checkpoints, `.gitignore`, GitHub push | Official Git for Windows via `winget` | Standard installer (~65 MB), modifies PATH | None | `winget install --id Git.Git -e --source winget` |
 | **Optional: Free `GEMINI_API_KEY`** | Enables live upload analysis of arbitrary PDFs | Google AI Studio (`aistudio.google.com`) | Outbound HTTPS only | Free key in `.env.local` (never paste in chat) | User-managed |
 | **Optional: Free `ELEVENLABS_API_KEY`** | Enables live ElevenLabs `eleven_flash_v2_5` voice narration (10k credits/mo) | ElevenLabs (`elevenlabs.io`) | Outbound HTTPS only | Free key in `.env.local` (never paste in chat) | User-managed |
-| **Optional: `uv` + Python** | **Deferred** — only needed if we later run `scientific-literature` Python scripts | Astral `uv` | Skip for v1 (TypeScript stack handles everything!) | None | Not needed now |
+| `uv` + Python | **Deferred** — only needed if we later run `scientific-literature` Python scripts | Astral `uv` | Skip for v1 (TypeScript stack handles everything!) | None | Not needed now |
+
+## 5. Newly Installed Project Dependencies (Verified)
+- `pptxgenjs` (MIT, client-side PPTX OpenXML generator) — dynamically imported in `src/lib/export/edition-export.ts` for lossless `.pptx` export. Installed via `npm.cmd install pptxgenjs` on 2026-12-26; verified cleanly under Next.js 16.5.3 Turbopack and live Chromium download (`1,280,561` bytes).

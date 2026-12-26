@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   getEdition,
@@ -8,6 +8,7 @@ import {
   getPdfBytes,
   saveEdition,
 } from "@/lib/cache/idb";
+import { extractPdfPageRangeText } from "@/lib/pdf/extract-pages";
 import type {
   EditionOutline,
   InteractiveBlock,
@@ -20,12 +21,37 @@ interface StoredFullEdition extends InteractiveEdition {
   pdfHash: string;
 }
 
+const DEFAULT_PARALLEL_WORKERS = 3;
+
 export default function ReadLocalEditionPage() {
   const [edition, setEdition] = useState<StoredFullEdition | null>(null);
   const [pdfBytes, setPdfBytes] = useState<ArrayBuffer | null>(null);
   const [loading, setLoading] = useState(true);
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
-  const [sectionError, setSectionError] = useState<string | null>(null);
+  const [generatingIds, setGeneratingIds] = useState<string[]>([]);
+  const [transformingAll, setTransformingAll] = useState(false);
+  const [concurrency, setConcurrency] = useState(DEFAULT_PARALLEL_WORKERS);
+  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
+
+  const stopAllRef = useRef(false);
+  const latestEditionRef = useRef<StoredFullEdition | null>(null);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    latestEditionRef.current = edition;
+  }, [edition]);
+
+  // Pick up configured worker pool size safely from /api/health
+  useEffect(() => {
+    fetch("/api/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { editionPool?: { concurrency?: number } } | null) => {
+        const c = d?.editionPool?.concurrency;
+        if (typeof c === "number" && Number.isInteger(c) && c >= 1 && c <= 6) {
+          setConcurrency(c);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -38,35 +64,105 @@ export default function ReadLocalEditionPage() {
         getEdition<StoredFullEdition>(key),
         getPdfBytes(key),
       ]);
+      latestEditionRef.current = stored;
       setEdition(stored);
       setPdfBytes(bytes);
       setLoading(false);
     })();
   }, []);
 
+  const persistEditionUpdate = useCallback(
+    (sectionId: string, blocks: InteractiveBlock[]) => {
+      const base = latestEditionRef.current;
+      if (!base) return;
+      const updated: StoredFullEdition = {
+        ...base,
+        sections: base.sections.map((s) =>
+          s.id === sectionId ? { ...s, blocks } : s,
+        ),
+      };
+      latestEditionRef.current = updated;
+      setEdition(updated);
+
+      // Serialize IndexedDB writes so parallel workers never clobber each other
+      persistQueueRef.current = persistQueueRef.current
+        .then(() => saveEdition(updated.pdfHash, updated))
+        .catch(() => {});
+    },
+    [],
+  );
+
   const handleGenerateSection = useCallback(
-    async (sectionId: string) => {
-      if (!edition) return;
-      setGeneratingId(sectionId);
-      setSectionError(null);
+    async (sectionId: string, workerSlot = 0): Promise<boolean> => {
+      const target = latestEditionRef.current;
+      if (!target) return false;
+      const section = target.sections.find((s) => s.id === sectionId);
+      if (!section) return false;
+
+      setGeneratingIds((prev) =>
+        prev.includes(sectionId) ? prev : [...prev, sectionId],
+      );
+      setSectionErrors((prev) => {
+        const next = { ...prev };
+        delete next[sectionId];
+        return next;
+      });
+
       try {
+        let extractedText = "";
+        if (pdfBytes) {
+          try {
+            extractedText = await extractPdfPageRangeText(
+              pdfBytes,
+              section.pageStart,
+              section.pageEnd,
+              1,
+            );
+          } catch {
+            extractedText = "";
+          }
+        }
+
+        const hasUsableText = extractedText.trim().length >= 80;
         let res: Response;
-        if (edition.arxivId) {
+
+        if (hasUsableText) {
+          // Fast multi-provider JSON path: avoids re-uploading multi-MB PDFs per chapter
           res = await fetch("/api/edition/section", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              arxivId: edition.arxivId,
-              pdfHash: edition.pdfHash,
-              outline: edition.outline,
+              ...(target.arxivId ? { arxivId: target.arxivId } : {}),
+              pdfHash: target.pdfHash,
+              outline: target.outline,
               sectionId,
+              sectionText: extractedText,
+              workerSlot,
+            }),
+          });
+        } else if (target.arxivId) {
+          res = await fetch("/api/edition/section", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              arxivId: target.arxivId,
+              pdfHash: target.pdfHash,
+              outline: target.outline,
+              sectionId,
+              workerSlot,
             }),
           });
         } else if (pdfBytes) {
+          // Scanned PDF fallback: send native PDF bytes directly to Gemini
           const form = new FormData();
-          form.append("file", new Blob([pdfBytes], { type: "application/pdf" }), "paper.pdf");
-          form.append("outline", JSON.stringify(edition.outline));
+          form.append(
+            "file",
+            new Blob([pdfBytes], { type: "application/pdf" }),
+            "paper.pdf",
+          );
+          form.append("outline", JSON.stringify(target.outline));
           form.append("sectionId", sectionId);
+          form.append("workerSlot", String(workerSlot));
           res = await fetch("/api/edition/section", { method: "POST", body: form });
         } else {
           throw new Error("Original PDF bytes missing — please re-upload this paper.");
@@ -75,29 +171,70 @@ export default function ReadLocalEditionPage() {
         const data = (await res.json()) as {
           blocks?: InteractiveBlock[];
           error?: string;
+          details?: string;
         };
         if (!res.ok || !data.blocks) {
-          throw new Error(data.error || "Could not transform this chapter.");
+          const msg = data.details
+            ? `${data.error || "Could not transform this chapter."} (${data.details.slice(0, 160)})`
+            : data.error || "Could not transform this chapter.";
+          throw new Error(msg);
         }
 
-        const updated: StoredFullEdition = {
-          ...edition,
-          sections: edition.sections.map((s) =>
-            s.id === sectionId ? { ...s, blocks: data.blocks! } : s,
-          ),
-        };
-        setEdition(updated);
-        await saveEdition(edition.pdfHash, updated);
+        persistEditionUpdate(sectionId, data.blocks);
+        return true;
       } catch (err) {
-        setSectionError(
-          err instanceof Error ? err.message : "Chapter synthesis failed.",
-        );
+        const msg = err instanceof Error ? err.message : "Chapter transformation failed.";
+        setSectionErrors((prev) => ({ ...prev, [sectionId]: msg }));
+        return false;
       } finally {
-        setGeneratingId(null);
+        setGeneratingIds((prev) => prev.filter((id) => id !== sectionId));
       }
     },
-    [edition, pdfBytes],
+    [pdfBytes, persistEditionUpdate],
   );
+
+  const handleTransformAll = useCallback(async () => {
+    const startEdition = latestEditionRef.current;
+    if (!startEdition || transformingAll) return;
+
+    const queue = startEdition.sections
+      .filter((s) => s.blocks.length === 0)
+      .map((s) => s.id);
+    if (queue.length === 0) return;
+
+    stopAllRef.current = false;
+    setTransformingAll(true);
+
+    let cursor = 0;
+    const workerCount = Math.min(concurrency, queue.length);
+
+    const runWorker = async (workerSlot: number) => {
+      while (!stopAllRef.current) {
+        const idx = cursor++;
+        if (idx >= queue.length) break;
+        const secId = queue[idx];
+        const latestSec = latestEditionRef.current?.sections.find(
+          (s) => s.id === secId,
+        );
+        if (latestSec && latestSec.blocks.length > 0) continue;
+        await handleGenerateSection(secId, workerSlot);
+      }
+    };
+
+    try {
+      await Promise.all(
+        Array.from({ length: workerCount }, (_, slot) => runWorker(slot)),
+      );
+      await persistQueueRef.current;
+    } finally {
+      setTransformingAll(false);
+    }
+  }, [concurrency, transformingAll, handleGenerateSection]);
+
+  const handleStopTransformAll = useCallback(() => {
+    stopAllRef.current = true;
+    setTransformingAll(false);
+  }, []);
 
   if (loading) {
     return (
@@ -122,9 +259,16 @@ export default function ReadLocalEditionPage() {
     <EditionReader
       edition={edition}
       pdfBytes={pdfBytes}
-      onGenerateSection={handleGenerateSection}
-      generatingSectionId={generatingId}
-      sectionError={sectionError}
+      onGenerateSection={async (id) => {
+        await handleGenerateSection(id, 0);
+      }}
+      onTransformAll={() => {
+        void handleTransformAll();
+      }}
+      transformingAll={transformingAll}
+      onStopTransformAll={handleStopTransformAll}
+      generatingSectionIds={generatingIds}
+      sectionErrors={sectionErrors}
     />
   );
 }

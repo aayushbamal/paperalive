@@ -70,17 +70,49 @@ body {
   color: #18181b;
 }
 
-/* Keep pdf.js text layer aligned and cleanly selectable */
+/* Keep pdf.js text layer cleanly aligned and flicker-free over canvas */
 .pdf-stage .textLayer {
+  position: absolute;
+  inset: 0;
   opacity: 1;
-  mix-blend-mode: multiply;
+  line-height: 1;
+  pointer-events: auto;
+  overflow: hidden;
+  user-select: text;
 }
 .pdf-stage .textLayer span,
 .pdf-stage .textLayer br {
-  color: transparent;
+  color: transparent !important;
+  cursor: text;
 }
 .pdf-stage .textLayer ::selection {
   background: rgba(15, 118, 110, 0.22);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+  header,
+  aside {
+    display: none !important;
+  }
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  section {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+  figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
 
 /* Refined slider styling */

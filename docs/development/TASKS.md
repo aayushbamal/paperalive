@@ -60,3 +60,14 @@
 - [x] T8.1 Full unit + integration + API + security test suite green (9/9 suites, 56/56 tests)
 - [x] T8.2 Live browser QA verified across `/`, `/lab/attention`, `/lab/gradient-descent`, `/lab/oscillator`, `/lab/sir-epidemic` (fixed `@tailwindcss/turbopack` + `β` step)
 - [x] T8.3 Created `KNOWN_ISSUES.md` & `CHANGELOG.md` (`DEPLOYMENT.md` & `CONTRIBUTING.md` deferred until hosting target chosen)
+
+## Phase 9 — Full-Depth Interactive Editions (`v0.3.0`) & Multi-Provider Parallel Router (`v0.4.0`)
+- [x] T9.1 Expanded edition schema + added `FlowchartBlock`, `TaxonomyTreeBlock`, CSP-sandboxed `InteractiveVisualBlock`, multi-paragraph `ProseBlock`, and `v3` cache keys
+- [x] T9.2 Built `src/lib/ai/edition-router.ts` (Gemini + NVIDIA NIM + OpenRouter + optional Groq/Z.ai/Prime Intellect/Recursive) with thinking-off speedup, circuit-breaker cooldown, and bounded `90s` / `4`-attempt budget
+- [x] T9.3 Added `src/lib/pdf/extract-pages.ts` browser page-range extractor + `concurrency = 3` parallel worker pool + serialized IndexedDB writes + per-chapter model/latency badges
+- [x] T9.4 Updated `src/lib/api/health.ts` (`editionPool` summary) and `.env.example` / `.env.local` verified model IDs
+- [x] T9.5 Verification green: 11/11 suites (83/83 tests), `tsc --noEmit`, `next build`, security grep clean, live browser QA on `/` and `/read/attention` (0 console errors), live multi-provider smoke test
+- [x] T9.6 Fixed `PdfPeekDrawer` + `PDFViewer` (pdf.js v6 `--total-scale-factor`, snap-back loop, fake warning banner, `renderTask` cancel, `ResizeObserver`)
+- [x] T9.7 Removed all user-facing AI/model/provider badges & copy from UI (`EditionReader`, `UploadCard`, `local/page`)
+- [x] T9.8 Installed `pptxgenjs` & built lossless multi-format export (`PPTX`, `HTML`, `Markdown`, `Print / PDF`, `JSON`) turning `Transform all chapters` into `Export edition ▾` when complete
+- [x] T9.9 Verification green: 12/12 suites (88/88 tests), `tsc --noEmit`, `next build`, security/text audits clean, live browser QA downloaded 1.28 MB `.pptx` & verified Source PDF pages 1→2→3

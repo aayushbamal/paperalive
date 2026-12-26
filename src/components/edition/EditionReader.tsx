@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -12,7 +12,22 @@ import {
   Loader2,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
+  Download,
+  Presentation,
+  FileCode2,
+  Printer,
+  Braces,
 } from "lucide-react";
+import {
+  buildEditionHtml,
+  buildEditionJson,
+  buildEditionMarkdown,
+  exportEditionToPptx,
+  safeExportSlug,
+  triggerFileDownload,
+  type ExportFormat,
+} from "@/lib/export/edition-export";
 import type {
   DepthMode,
   EditionSection,
@@ -26,6 +41,9 @@ import { SymbolEquationBlock } from "@/components/edition/blocks/SymbolEquationB
 import { ScrubbableProseBlock } from "@/components/edition/blocks/ScrubbableProseBlock";
 import { StepWalkthroughBlock } from "@/components/edition/blocks/StepWalkthroughBlock";
 import { ConceptDiagramBlock } from "@/components/edition/blocks/ConceptDiagramBlock";
+import { FlowchartBlockView } from "@/components/edition/blocks/FlowchartBlock";
+import { TaxonomyTreeBlockView } from "@/components/edition/blocks/TaxonomyTreeBlock";
+import { InteractiveVisualBlockView } from "@/components/edition/blocks/InteractiveVisualBlock";
 import { TableExplorerBlock } from "@/components/edition/blocks/TableExplorerBlock";
 import { PredictCheckBlock } from "@/components/edition/blocks/PredictCheckBlock";
 import { EmbeddedSimBlock } from "@/components/edition/blocks/EmbeddedSimBlock";
@@ -37,9 +55,26 @@ interface EditionReaderProps {
   pdfError?: string | null;
   onRetryPdf?: () => void;
   onGenerateSection?: (sectionId: string) => Promise<void>;
+  onTransformAll?: () => void;
+  transformingAll?: boolean;
+  onStopTransformAll?: () => void;
   generatingSectionId?: string | null;
-  sectionError?: string | null;
+  generatingSectionIds?: string[];
+  sectionErrors?: Record<string, string>;
 }
+
+const EXPORT_OPTIONS: Array<{
+  id: ExportFormat;
+  label: string;
+  desc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "pptx", label: "PowerPoint (.pptx)", desc: "Editable deck, exact copy", icon: Presentation },
+  { id: "html", label: "Web Edition (.html)", desc: "Standalone offline file", icon: FileCode2 },
+  { id: "md", label: "Markdown (.md)", desc: "Clean text + LaTeX", icon: FileText },
+  { id: "print", label: "Print / PDF", desc: "Formatted print layout", icon: Printer },
+  { id: "json", label: "Edition Data (.json)", desc: "Structured lossless copy", icon: Braces },
+];
 
 const DEPTH_OPTIONS: Array<{ id: DepthMode; label: string }> = [
   { id: "intuition", label: "Intuition" },
@@ -54,9 +89,76 @@ export function EditionReader({
   pdfError = null,
   onRetryPdf,
   onGenerateSection,
+  onTransformAll,
+  transformingAll = false,
+  onStopTransformAll,
   generatingSectionId = null,
-  sectionError = null,
+  generatingSectionIds = [],
+  sectionErrors = {},
 }: EditionReaderProps) {
+  const activeGenerating = new Set<string>(
+    generatingSectionIds.length > 0
+      ? generatingSectionIds
+      : generatingSectionId
+        ? [generatingSectionId]
+        : [],
+  );
+  const allChaptersReady =
+    edition.sections.length > 0 &&
+    edition.sections.every((s) => s.blocks.length > 0);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [exportMenuOpen]);
+
+  async function handleExport(format: ExportFormat) {
+    setExportMenuOpen(false);
+    setExportNote(null);
+    setExportingFormat(format);
+    const base = safeExportSlug(edition.meta.title);
+    try {
+      if (format === "pptx") {
+        const fileName = await exportEditionToPptx(edition, depth);
+        setExportNote(`Saved ${fileName}`);
+      } else if (format === "html") {
+        const fileName = `${base}-${depth}.html`;
+        triggerFileDownload(buildEditionHtml(edition, depth), fileName, "text/html;charset=utf-8");
+        setExportNote(`Saved ${fileName}`);
+      } else if (format === "md") {
+        const fileName = `${base}-${depth}.md`;
+        triggerFileDownload(buildEditionMarkdown(edition, depth), fileName, "text/markdown;charset=utf-8");
+        setExportNote(`Saved ${fileName}`);
+      } else if (format === "json") {
+        const fileName = `${base}.json`;
+        triggerFileDownload(buildEditionJson(edition), fileName, "application/json;charset=utf-8");
+        setExportNote(`Saved ${fileName}`);
+      } else if (format === "print") {
+        window.print();
+      }
+    } catch {
+      setExportNote("Export failed — please try again.");
+    } finally {
+      setExportingFormat(null);
+    }
+  }
   const [depth, setDepth] = useState<DepthMode>("standard");
   const [activeSectionId, setActiveSectionId] = useState(edition.sections[0]?.id ?? "");
   const [peekOpen, setPeekOpen] = useState(false);
@@ -159,6 +261,30 @@ export function EditionReader({
             onOpenPage={openSourcePage}
           />
         );
+      case "flowchart":
+        return (
+          <FlowchartBlockView
+            key={block.id}
+            block={block}
+            onOpenPage={openSourcePage}
+          />
+        );
+      case "taxonomy_tree":
+        return (
+          <TaxonomyTreeBlockView
+            key={block.id}
+            block={block}
+            onOpenPage={openSourcePage}
+          />
+        );
+      case "interactive_visual":
+        return (
+          <InteractiveVisualBlockView
+            key={block.id}
+            block={block}
+            onOpenPage={openSourcePage}
+          />
+        );
       case "table_explorer":
         return (
           <TableExplorerBlock
@@ -232,6 +358,17 @@ export function EditionReader({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {allChaptersReady && (
+              <button
+                type="button"
+                disabled={exportingFormat !== null}
+                onClick={() => void handleExport("pptx")}
+                aria-label="Export PowerPoint"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E3DA] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#18181B] transition hover:border-[#0F766E] hover:text-[#0F766E] lg:hidden"
+              >
+                <Download className="h-3.5 w-3.5 text-[#0F766E]" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -274,7 +411,7 @@ export function EditionReader({
       </div>
 
       {/* Editorial 3-column canvas: Left Chapter Rail · Center Essay · Right Margin Notes */}
-      <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-10 px-5 pb-28 pt-10 sm:px-8 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,760px)_250px] xl:justify-between">
+      <div className="mx-auto grid max-w-[1480px] grid-cols-1 gap-10 px-5 pb-28 pt-10 sm:px-8 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,820px)_240px] xl:justify-between">
         {/* Left Sticky Chapter Progress Rail */}
         <aside className="hidden lg:block">
           <div className="sticky top-24 space-y-6">
@@ -324,8 +461,99 @@ export function EditionReader({
             <div className="border-t border-[#E7E3DA] pt-4 text-[11px] leading-relaxed text-[#71717A]">
               <p className="font-medium text-[#52525B]">Interactive Edition</p>
               <p className="mt-0.5">
-                {edition.meta.pageCount} original pages · {edition.sections.length} explorable chapters
+                {edition.meta.pageCount} original pages · {edition.sections.length} chapters
               </p>
+
+              {/* Same action slot seamlessly transitions from Transform all chapters -> Export edition */}
+              {!allChaptersReady && onTransformAll && (
+                <button
+                  type="button"
+                  onClick={transformingAll ? onStopTransformAll : onTransformAll}
+                  className={`mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium transition ${
+                    transformingAll
+                      ? "border border-[#E7E3DA] bg-white text-[#52525B] hover:border-[#DC2626] hover:text-[#DC2626]"
+                      : "bg-[#0F766E] text-white hover:bg-[#0D5F59]"
+                  }`}
+                >
+                  {transformingAll ? (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>
+                        Stop ({edition.sections.filter((s) => s.blocks.length > 0).length}/
+                        {edition.sections.length}
+                        {activeGenerating.size > 0 ? ` · ${activeGenerating.size} live` : ""})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3 w-3" />
+                      <span>Transform all chapters</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {allChaptersReady && (
+                <div ref={exportMenuRef} className="relative mt-3">
+                  <button
+                    type="button"
+                    aria-expanded={exportMenuOpen}
+                    disabled={exportingFormat !== null}
+                    onClick={() => setExportMenuOpen((open) => !open)}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-[#18181B] px-3 py-1.5 text-[11px] font-medium text-white transition hover:bg-[#0F766E] disabled:opacity-60"
+                  >
+                    {exportingFormat ? (
+                      <>
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <span>Exporting .{exportingFormat}…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-3 w-3" />
+                        <span>Export edition</span>
+                        <ChevronDown
+                          className={`h-3 w-3 transition-transform ${exportMenuOpen ? "rotate-180" : ""}`}
+                        />
+                      </>
+                    )}
+                  </button>
+
+                  {exportMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Export edition formats"
+                      className="pa-paper-shadow absolute left-0 right-0 z-40 mt-2 overflow-hidden rounded-xl border border-[#E7E3DA] bg-white py-1"
+                    >
+                      {EXPORT_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => void handleExport(opt.id)}
+                            className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition hover:bg-[#F4F1EA]"
+                          >
+                            <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0F766E]" />
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-medium text-[#18181B]">
+                                {opt.label}
+                              </p>
+                              <p className="text-[10px] text-[#71717A]">{opt.desc}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {exportNote && (
+                    <p className="mt-2 truncate text-[10px] text-[#0F766E]" title={exportNote}>
+                      {exportNote}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </aside>
@@ -430,7 +658,7 @@ export function EditionReader({
                   <div className="rounded-2xl border border-dashed border-[#D6D1C4] bg-[#F4F1EA]/60 px-6 py-10 text-center">
                     <Sparkles className="mx-auto h-5 w-5 text-[#0F766E]" />
                     <p className="font-editorial mt-3 text-lg text-[#18181B]">
-                      Interactive chapter ready to synthesize
+                      Interactive chapter ready to transform
                     </p>
                     <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#52525B]">
                       Transforms pages {section.pageStart}–{section.pageEnd} into interactive equations, step walkthroughs, and tables.
@@ -438,11 +666,11 @@ export function EditionReader({
                     {onGenerateSection && (
                       <button
                         type="button"
-                        disabled={generatingSectionId === section.id}
+                        disabled={activeGenerating.has(section.id)}
                         onClick={() => void onGenerateSection(section.id)}
                         className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#0F766E] px-5 py-2.5 text-xs font-medium text-white transition hover:bg-[#0D5F59] disabled:opacity-50"
                       >
-                        {generatingSectionId === section.id ? (
+                        {activeGenerating.has(section.id) ? (
                           <>
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             Transforming chapter…
@@ -455,8 +683,10 @@ export function EditionReader({
                         )}
                       </button>
                     )}
-                    {sectionError && generatingSectionId === null && (
-                      <p className="mt-3 text-xs text-[#DC2626]">{sectionError}</p>
+                    {sectionErrors[section.id] && !activeGenerating.has(section.id) && (
+                      <p className="mx-auto mt-3 max-w-lg text-xs text-[#DC2626]">
+                        {sectionErrors[section.id]}
+                      </p>
                     )}
                   </div>
                 )}
@@ -531,7 +761,7 @@ export function EditionReader({
 
       {/* Floating narration caption bar (only visible when requested) */}
       {showNarration && activeSection && (
-        <div className="fixed inset-x-0 bottom-4 z-30 mx-auto max-w-2xl px-4">
+        <div className="no-print fixed inset-x-0 bottom-4 z-30 mx-auto max-w-2xl px-4">
           <div className="pa-paper-shadow overflow-hidden rounded-xl border border-[#E7E3DA] bg-white">
             <NarrationBar
               visible={showNarration}

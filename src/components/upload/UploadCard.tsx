@@ -66,7 +66,7 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
       if (!outlineRes.ok || !outlineData.outline || !outlineData.pdfHash) {
         if (outlineData.code === "GEMINI_KEY_REQUIRED") {
           throw new Error(
-            "Add a fresh free GEMINI_API_KEY in .env.local (from Google AI Studio) to transform arbitrary papers. Meanwhile, open the complete Attention edition below!",
+            "Paper transformation isn't configured on this server yet. Meanwhile, open the complete Attention edition below!",
           );
         }
         throw new Error(outlineData.error || "Could not map this paper right now.");
@@ -83,14 +83,21 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
       }
       if (rawBytes) await savePdfBytes(pdfHash, rawBytes);
 
-      const existing = await getEdition<{ sections: Array<{ blocks: InteractiveBlock[] }> }>(pdfHash);
-      if (existing && existing.sections.some((s) => s.blocks.length > 0)) {
+      const existing = await getEdition<{
+        outline?: { sections?: Array<{ id: string }> };
+        sections: Array<{ id: string; blocks: InteractiveBlock[] }>;
+      }>(pdfHash);
+      const outlineMatches =
+        existing &&
+        existing.sections.length === outline.sections.length &&
+        existing.sections.every((s, idx) => s.id === outline.sections[idx]?.id);
+      if (outlineMatches && existing.sections.some((s) => s.blocks.length > 0)) {
         await saveEdition(pdfHash, existing);
         router.push("/read/local");
         return;
       }
 
-      // Immediately synthesize the first chapter so the paper opens alive on arrival
+      // Immediately transform the first chapter so the paper opens alive on arrival
       const firstSection = outline.sections[0];
       let firstBlocks: InteractiveBlock[] = [];
       if (firstSection) {
@@ -244,7 +251,7 @@ export function UploadCard({ compact = false }: { compact?: boolean }) {
       </form>
 
       <p className="text-center text-[11px] text-[#71717A]">
-        Free-tier Gemini reads native equations, figures &amp; tables — use public papers only.
+        Reads equations, figures &amp; tables across every page — please use public papers only.
       </p>
 
       {error && (

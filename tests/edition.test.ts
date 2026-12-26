@@ -642,4 +642,276 @@ describe("POST /api/edition/section", () => {
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^[a-f0-9]{64}\.json$/);
   });
+
+  it("retries once with repair prompt when generated section fails initial Zod validation", async () => {
+    const cacheRoot = makeTempDir();
+    const geminiPdfCaller = vi
+      .fn()
+      .mockResolvedValueOnce({
+        text: JSON.stringify({
+          sectionId: "sec-attention",
+          blocks: [{ id: "bad", type: "prose", depth: { intuition: "only one tier" } }],
+        }),
+        provider: "gemini" as const,
+      })
+      .mockResolvedValueOnce({
+        text: JSON.stringify(VALID_SECTION_RESPONSE),
+        provider: "gemini" as const,
+      });
+
+    const res = await handleEditionSection(
+      new Request("http://localhost/api/edition/section", {
+        method: "POST",
+        body: makePdfFormData(VALID_PDF_BYTES, {
+          outline: JSON.stringify(VALID_OUTLINE),
+          sectionId: "sec-attention",
+        }),
+      }),
+      { cacheRoot, rateLimiter: makeLimiter(), geminiPdfCaller },
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.blocks).toHaveLength(2);
+    expect(geminiPdfCaller).toHaveBeenCalledTimes(2);
+  });
+
+  it("normalizes harmless LLM formatting drift (missing lane, overlong note/label, mismatched sectionId casing)", async () => {
+    const cacheRoot = makeTempDir();
+    const drifted = {
+      sectionId: "SEC-ATTENTION",
+      blocks: [
+        {
+          id: "t1",
+          type: "table_explorer",
+          title: "Database Index Survey Comparison Table With A Very Long Descriptive Title Exceeding Arbitrary Caps",
+          caption: "Comparing relational and multi-model indexing methods across popular database systems.",
+          metricLabel: "Coverage",
+          columns: ["Model", "Index"],
+          rows: Array.from({ length: 26 }, (_, i) => ({
+            id: `r${i}`,
+            label: `System ${i} ` + "detail ".repeat(18),
+            values: ["Multi-model", "B-Tree", "ExtraColIgnored"],
+            note: "N".repeat(540),
+          })),
+        },
+        {
+          id: "c1",
+          type: "concept_diagram",
+          title: "Pipeline",
+          nodes: [
+            { id: "n1", label: "Parse", role: "Stage", input: "SQL", transform: "AST", output: "Plan", ifRemoved: "No plan" },
+            { id: "n2", label: "Select", role: "Stage", input: "Plan", transform: "Cost", output: "Idx", ifRemoved: "Slow scan" },
+          ],
+        },
+      ],
+    };
+
+    const res = await handleEditionSection(
+      new Request("http://localhost/api/edition/section", {
+        method: "POST",
+        body: makePdfFormData(VALID_PDF_BYTES, {
+          outline: JSON.stringify(VALID_OUTLINE),
+          sectionId: "sec-attention",
+        }),
+      }),
+      {
+        cacheRoot,
+        rateLimiter: makeLimiter(),
+        geminiPdfCaller: async () => ({
+          text: JSON.stringify(drifted),
+          provider: "gemini" as const,
+        }),
+      },
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.sectionId).toBe("sec-attention");
+    expect(json.blocks[0].rows).toHaveLength(24);
+    expect(json.blocks[0].rows[0].values).toHaveLength(2);
+    expect(json.blocks[1].nodes[0].lane).toBe("primary");
+  });
+
+  it("supports flowchart, taxonomy_tree, and CSP-injects interactive_visual HTML", async () => {
+    const cacheRoot = makeTempDir();
+    const richPayload = {
+      sectionId: "sec-attention",
+      blocks: [
+        {
+          id: "fc-1",
+          type: "flowchart",
+          title: "Index Selection Flow",
+          direction: "TB",
+          nodes: [
+            { id: "s", label: "Parse Workload", kind: "start", summary: "Extract queries" },
+            { id: "d", label: "Multi-model?", kind: "decision", summary: "Check engine types" },
+            { id: "e", label: "Select Indexes", kind: "end", summary: "Choose optimal subset" },
+          ],
+          edges: [
+            { from: "s", to: "d", label: "AST" },
+            { from: "d", to: "e", label: "Yes" },
+          ],
+        },
+        {
+          id: "tx-1",
+          type: "taxonomy_tree",
+          title: "Algorithm Taxonomy",
+          root: {
+            id: "root",
+            label: "ISP Algorithms",
+            summary: "Root family",
+            children: [
+              { id: "lp", label: "Linear Programming", summary: "Exact solver" },
+              { id: "rl", label: "Reinforcement Learning", summary: "Learned advisor" },
+            ],
+          },
+        },
+        {
+          id: "iv-1",
+          type: "interactive_visual",
+          title: "B-Tree Lookup Demo",
+          caption: "Click a key to animate traversal.",
+          height: 360,
+          html: "<!DOCTYPE html><html><head><title>x</title></head><body><button>Go</button><script>console.log(1)</script></body></html>",
+        },
+      ],
+    };
+
+    const res = await handleEditionSection(
+      new Request("http://localhost/api/edition/section", {
+        method: "POST",
+        body: makePdfFormData(VALID_PDF_BYTES, {
+          outline: JSON.stringify(VALID_OUTLINE),
+          sectionId: "sec-attention",
+        }),
+      }),
+      {
+        cacheRoot,
+        rateLimiter: makeLimiter(),
+        geminiPdfCaller: async () => ({
+          text: JSON.stringify(richPayload),
+          provider: "gemini" as const,
+        }),
+      },
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.blocks.map((b: { type: string }) => b.type)).toEqual([
+      "flowchart",
+      "taxonomy_tree",
+      "interactive_visual",
+    ]);
+    expect(json.blocks[2].html).toContain("Content-Security-Policy");
+    expect(json.blocks[2].html).toContain("connect-src 'none'");
+  });
+
+  it("routes local JSON sectionText requests through editionRouterCaller without uploading PDF bytes", async () => {
+    const cacheRoot = makeTempDir();
+    const routerCaller = vi
+      .fn()
+      .mockResolvedValueOnce({
+        text: JSON.stringify({
+          sectionId: "sec-attention",
+          blocks: [{ id: "bad", type: "prose", depth: { intuition: "incomplete" } }],
+        }),
+        provider: "nvidia" as const,
+        model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        laneId: "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+        latencyMs: 1200,
+        attemptedLanes: ["nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b"],
+      })
+      .mockResolvedValueOnce({
+        text: JSON.stringify(VALID_SECTION_RESPONSE),
+        provider: "openrouter" as const,
+        model: "nvidia/nemotron-3.5-super-vl:free",
+        laneId: "openrouter:nvidia/nemotron-3.5-super-vl:free",
+        latencyMs: 2100,
+        attemptedLanes: ["openrouter:nvidia/nemotron-3.5-super-vl:free"],
+      });
+
+    const res = await handleEditionSection(
+      new Request("http://localhost/api/edition/section", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pdfHash: VALID_PDF_HASH,
+          outline: VALID_OUTLINE,
+          sectionId: "sec-attention",
+          workerSlot: 2,
+          sectionText:
+            "=== PAGE 4 ===\nScaled dot-product attention computes softmax((Q K^T) / sqrt(d_k)) V so dot products keep unit variance.",
+        }),
+      }),
+      { cacheRoot, rateLimiter: makeLimiter(), editionRouterCaller: routerCaller },
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.provider).toBe("openrouter");
+    expect(json.model).toBe("nvidia/nemotron-3.5-super-vl:free");
+    expect(json.latencyMs).toBe(3300);
+    expect(json.cacheHit).toBe(false);
+    expect(routerCaller).toHaveBeenCalledTimes(2);
+    expect(routerCaller.mock.calls[0]?.[1]).toMatchObject({ workerSlot: 2 });
+    expect(routerCaller.mock.calls[1]?.[1]).toMatchObject({
+      excludeLaneId: "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+    });
+
+    // Cached repeat must return stored model metadata without calling any provider
+    const cached = await handleEditionSection(
+      new Request("http://localhost/api/edition/section", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pdfHash: VALID_PDF_HASH,
+          outline: VALID_OUTLINE,
+          sectionId: "sec-attention",
+          sectionText: "A".repeat(120),
+        }),
+      }),
+      { cacheRoot, rateLimiter: makeLimiter(), editionRouterCaller: routerCaller },
+    );
+    expect(cached.status).toBe(200);
+    const cachedJson = await cached.json();
+    expect(cachedJson.cacheHit).toBe(true);
+    expect(cachedJson.model).toBe("nvidia/nemotron-3.5-super-vl:free");
+    expect(routerCaller).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects unsafe mathjs expressions from editionRouterCaller immediately without repair retry", async () => {
+    const cacheRoot = makeTempDir();
+    const routerCaller = vi.fn(async () => ({
+      text: JSON.stringify({
+        ...VALID_SECTION_RESPONSE,
+        blocks: [
+          {
+            ...VALID_SECTION_RESPONSE.blocks[1],
+            outputs: [{ id: "bad", label: "Hack", expr: 'import("fs")' }],
+          },
+        ],
+      }),
+      provider: "nvidia" as const,
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      laneId: "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b",
+      latencyMs: 400,
+      attemptedLanes: ["nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b"],
+    }));
+
+    const res = await handleEditionSection(
+      new Request("http://localhost/api/edition/section", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pdfHash: VALID_PDF_HASH,
+          outline: VALID_OUTLINE,
+          sectionId: "sec-attention",
+          sectionText: "X".repeat(120),
+        }),
+      }),
+      { cacheRoot, rateLimiter: makeLimiter(), editionRouterCaller: routerCaller },
+    );
+
+    expect(res.status).toBe(502);
+    expect(routerCaller).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(path.join(cacheRoot, "specs"))).toBe(false);
+  });
 });
