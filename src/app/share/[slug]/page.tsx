@@ -7,6 +7,7 @@ import type {
   InteractiveEdition,
 } from "@/lib/schemas/edition";
 import { ShareEditionClient } from "@/components/edition/ShareEditionClient";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,7 @@ export default async function SharedEditionPage({
   if (!supabase || !/^[a-z0-9-]{4,80}$/i.test(slug)) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FAF9F6] p-6 text-center">
+        <PaperAliveLogo size={36} />
         <p className="font-editorial text-2xl text-[#18181B]">Shared edition not found</p>
         <Link href="/" className="text-xs font-medium text-[#0F766E] hover:underline">
           Return to PaperAlive
@@ -76,6 +78,7 @@ export default async function SharedEditionPage({
   if (!paper || !edRow) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#FAF9F6] p-6 text-center">
+        <PaperAliveLogo size={36} />
         <p className="font-editorial text-2xl text-[#18181B]">This edition is private or no longer shared</p>
         <Link href="/" className="text-xs font-medium text-[#0F766E] hover:underline">
           Explore PaperAlive

@@ -14,6 +14,7 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 
 interface LibraryItem {
   editionId: string;
@@ -154,6 +155,7 @@ export default function LibraryPage() {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
+            <PaperAliveLogo size={22} />
             PaperAlive
           </Link>
           <span className="h-3.5 w-px bg-[#DFDACE]" />

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2, Mail, Lock, Sparkles } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { safeNextPath } from "@/lib/supabase/config";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 
 function LoginForm() {
   const router = useRouter();
@@ -96,9 +97,12 @@ function LoginForm() {
       </Link>
 
       <div className="pa-paper-shadow rounded-2xl border border-[#E7E3DA] bg-white p-8">
-        <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#0F766E]">
-          PaperAlive Account
-        </p>
+        <div className="flex items-center gap-2.5">
+          <PaperAliveLogo size={32} />
+          <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#0F766E]">
+            PaperAlive Account
+          </p>
+        </div>
         <h1 className="font-editorial mt-2 text-3xl font-medium text-[#18181B]">
           Save your library &amp; reading progress
         </h1>

@@ -1,5 +1,10 @@
 # CHANGELOG — PaperAlive
 
+## v0.5.2 — 2026-12-26 (PaperAlive #11 Awake Page Brand Mark)
+- **Favicon & brand assets (`src/app/icon.svg`, `public/logo.svg`):** Added the finalized **#11 Awake Page** SVG mark (`viewBox="0 0 64 64"`, light `#FAF9F6` / `#18181B` / `#0F766E` palette with `prefers-color-scheme: dark` swap to `#18181B` / `#FAF9F6` / `#2DD4BF`) and removed the default Next.js `src/app/favicon.ico`.
+- **Reusable logo component (`src/components/brand/PaperAliveLogo.tsx`):** Added inline `PaperAliveLogo` (`size = 28`, `className = ""`) for crisp rendering across light/ivory UI surfaces.
+- **Header & page placements:** Wired `<PaperAliveLogo />` across `/`, `/library`, `/login`, `/settings`, `/share/[slug]`, `src/components/edition/EditionReader.tsx` (also covers `/read/local`, `/read/attention`, `/read/cloud/[id]`), and `src/components/sim/SimulationShell.tsx`.
+
 ## v0.5.1 — 2026-12-26 (Polish Patches + Clean Home Copy)
 - **Auth redirects & caching (`src/lib/supabase/proxy.ts`, `src/app/auth/callback/route.ts`, `src/app/login/page.tsx`):** Preserved full query string on `?next=...` redirects, set `Cache-Control: private, no-store` unconditionally on all unauthenticated and `/auth/callback` redirect branches, and mapped `?error=missing_code` to a user-facing message on `/login`.
 - **Distributed edition cache adapter (`src/lib/cache/server-cache.ts`, `src/lib/api/edition.ts`):** Added optional `@upstash/redis` backing (`readCachedJsonDistributed` / `writeCachedJsonDistributed`, 7-day TTL under `pa:spec:<sha256>`) with seamless local disk cache fallback when `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are unset. Wired all 4 outline/section cache call sites.

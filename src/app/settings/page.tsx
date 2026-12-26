@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, LogOut, Save } from "lucide-react";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -72,13 +73,22 @@ export default function SettingsPage() {
 
   return (
     <main className="mx-auto max-w-xl px-6 pb-24 pt-7 sm:px-10">
-      <Link
-        href="/library"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to My Library
-      </Link>
+      <div className="flex items-center justify-between gap-4">
+        <Link
+          href="/library"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to My Library
+        </Link>
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-[#18181B] transition hover:text-[#0F766E]"
+        >
+          <PaperAliveLogo size={22} />
+          <span className="font-editorial text-sm font-medium">PaperAlive</span>
+        </Link>
+      </div>
 
       <div className="pa-paper-shadow mt-8 rounded-2xl border border-[#E7E3DA] bg-white p-8">
         <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#0F766E]">

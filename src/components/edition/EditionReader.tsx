@@ -21,6 +21,7 @@ import {
   StickyNote,
 } from "lucide-react";
 import { AuthStatusLink } from "@/components/auth/AuthStatusLink";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 import { MarginNotesPanel } from "@/components/edition/MarginNotesPanel";
 import {
   buildEditionHtml,
@@ -372,12 +373,13 @@ export function EditionReader({
           <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
+              className="inline-flex shrink-0 items-center gap-2 text-xs font-medium text-[#52525B] transition hover:text-[#18181B]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
+              <PaperAliveLogo size={22} />
               <span className="hidden sm:inline">Library</span>
             </Link>
-            <span className="h-3.5 w-px bg-[#DFDACE]" />
+            <span className="h-3.5 w-px shrink-0 bg-[#DFDACE]" />
             <span className="font-editorial truncate text-[15px] font-medium text-[#18181B]">
               {edition.meta.title}
             </span>

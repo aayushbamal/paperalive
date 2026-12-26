@@ -5,6 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowLeft, Volume2, RotateCcw, Pin, BookOpen, SlidersHorizontal } from "lucide-react";
 import type { SimulationSpec } from "@/lib/schemas/simulation";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 import { evaluateNarration } from "@/lib/voice/narration";
 import { NarrationBar } from "@/components/voice/NarrationBar";
 import { MatrixHeatmap } from "@/components/sim/primitives/MatrixHeatmap";
@@ -170,12 +171,13 @@ export function SimulationShell({
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#52525B] transition hover:bg-[#FAF9F6] hover:text-[#18181B]"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[#52525B] transition hover:bg-[#FAF9F6] hover:text-[#18181B]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
+            <PaperAliveLogo size={20} />
             <span className="hidden sm:inline">Gallery</span>
           </Link>
-          <span className="h-4 w-px bg-[#E4E4E7]" />
+          <span className="h-4 w-px shrink-0 bg-[#E4E4E7]" />
           <h1 className="truncate text-sm font-semibold tracking-tight text-[#18181B]">
             {spec.meta.title}
           </h1>

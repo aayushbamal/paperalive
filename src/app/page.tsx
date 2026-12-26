@@ -3,6 +3,7 @@ import { ArrowRight, ArrowUpRight, BookOpen } from "lucide-react";
 import { SHOWCASE_PAPERS } from "@/data/showcase";
 import { UploadCard } from "@/components/upload/UploadCard";
 import { AuthStatusLink } from "@/components/auth/AuthStatusLink";
+import { PaperAliveLogo } from "@/components/brand/PaperAliveLogo";
 
 export default function HomePage() {
   const quickLabs = SHOWCASE_PAPERS.filter((p) => p.id !== "attention");
@@ -11,13 +12,16 @@ export default function HomePage() {
     <main className="mx-auto max-w-6xl px-6 pb-24 pt-7 sm:px-10">
       {/* Minimal Editorial Masthead */}
       <header className="flex items-center justify-between border-b border-[#E7E3DA] pb-5">
-        <div className="flex items-baseline gap-3">
-          <span className="font-editorial text-xl font-medium tracking-[-0.02em] text-[#18181B]">
-            PaperAlive
-          </span>
-          <span className="hidden text-[11px] uppercase tracking-[0.16em] text-[#71717A] sm:inline">
-            Interactive Editions
-          </span>
+        <div className="flex items-center gap-2.5">
+          <PaperAliveLogo size={28} />
+          <div className="flex items-baseline gap-3">
+            <span className="font-editorial text-xl font-medium tracking-[-0.02em] text-[#18181B]">
+              PaperAlive
+            </span>
+            <span className="hidden text-[11px] uppercase tracking-[0.16em] text-[#71717A] sm:inline">
+              Interactive Editions
+            </span>
+          </div>
         </div>
 
         <nav className="flex items-center gap-5 text-xs font-medium text-[#52525B]">
