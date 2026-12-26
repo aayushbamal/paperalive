@@ -46,8 +46,9 @@ export async function updateSession(request: NextRequest) {
 
   if (!hasClaims && needsAuth) {
     const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/login";
     const fullPath = `${path}${request.nextUrl.search}`;
+    loginUrl.pathname = "/login";
+    loginUrl.search = "";
     loginUrl.searchParams.set("next", fullPath);
     const redirectResponse = NextResponse.redirect(loginUrl);
     supabaseResponse.cookies.getAll().forEach((c) => {
