@@ -1,5 +1,12 @@
 # CHANGELOG — PaperAlive
 
+## v0.5.1 — 2026-12-26 (Polish Patches + Clean Home Copy)
+- **Auth redirects & caching (`src/lib/supabase/proxy.ts`, `src/app/auth/callback/route.ts`, `src/app/login/page.tsx`):** Preserved full query string on `?next=...` redirects, set `Cache-Control: private, no-store` unconditionally on all unauthenticated and `/auth/callback` redirect branches, and mapped `?error=missing_code` to a user-facing message on `/login`.
+- **Distributed edition cache adapter (`src/lib/cache/server-cache.ts`, `src/lib/api/edition.ts`):** Added optional `@upstash/redis` backing (`readCachedJsonDistributed` / `writeCachedJsonDistributed`, 7-day TTL under `pa:spec:<sha256>`) with seamless local disk cache fallback when `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are unset. Wired all 4 outline/section cache call sites.
+- **Export menu positioning (`src/components/edition/EditionReader.tsx`):** Changed the left-rail `Export edition` dropdown to open upward (`bottom-full mb-2`, tighter item padding) so all 5 export formats stay visible above the fold at `1440×900`.
+- **SEO & showcase anchor fix (`src/app/share/[slug]/page.tsx`, `src/data/showcase/index.ts`):** Added `generateMetadata` returning `robots: { index: false, follow: false }` for invalid/missing/private share slugs (plus dynamic title/description when found). Fixed `arXiv:1609.04747` (`gd-lr`) anchor from `page: 2` to `page: 1` (verbatim quote on page 1), removing the yellow approximate-page banner in `/lab/gradient-descent`.
+- **Home copy polish (`src/app/page.tsx`):** Removed `· No API key required` from the Featured Full Edition plate label.
+
 ## v0.5.0 — 2026-12-26 (SaaS Phases 1–3: Supabase Auth, Library, Storage, Sharing, Progress, Notes, Queue & Distributed Limits)
 - Pushed `v0.4.1` (`1e6e266`) to `https://github.com/aayushbamal/paperalive` prior to SaaS build.
 - Created Supabase project **`paperalive`** (`frkihnowqxhedgxlbwwp`, `ap-south-1`, `ACTIVE_HEALTHY`).

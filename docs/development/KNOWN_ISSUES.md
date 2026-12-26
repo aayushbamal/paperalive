@@ -10,8 +10,7 @@
    - `ELEVENLABS_API_KEY` is currently unset; `/api/narrate` falls back cleanly to browser Web Speech + live caption.
 2. **Inline math in prose & symbol badges (`attention.ts`):**
    - Display equations use KaTeX (`19` formulas, `0` errors), while a few inline fragments (`∑_{i=1}^{d_k} q_i k_i`, `ℝ^{n × d_k}`) still render as plain/monospace text.
-3. **`arXiv:1609.04747` p.2 anchor displays approx-page fallback pill:**
-   - The quote `"The size of the steps we take to reach a (local) minimum"` currently triggers the graceful `"Page 2 (approximate reference — Learning rate intuition)"` banner. Easily sharpened in a future polish pass.
+3. ~~**`arXiv:1609.04747` p.2 anchor displays approx-page fallback pill**~~ — **Resolved in `v0.5.1`:** Corrected `gd-lr` anchor from `page: 2` to `page: 1` (verbatim match in Ruder 2016 PDF).
 4. **Vitest ESM config notice:**
    - `vitest.config.ts` prints a harmless future-Vite CJS/ESM notice; renaming to `vitest.config.mts` removes it later.
 5. **In-memory rate limiting & circuit-breaker cooldowns:**
@@ -19,5 +18,5 @@
 6. **Left chapter rail & right Margin Glossary breakpoint:**
    - Both rails appear cleanly at `xl` (`1440×900`); narrower desktop viewports (`1280×900`) hide the side rails to keep reading width spacious.
 7. **Optional Upstash Redis & Vercel env setup:**
-   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are blank locally (distributed limiter falls back cleanly to in-memory).
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are blank locally and unset on Vercel. Both distributed rate limiting (`src/lib/security/distributed-rate-limit.ts`) and cross-request edition JSON caching (`src/lib/cache/server-cache.ts`, `pa:spec:<sha256>`, 7-day TTL) are wired and automatically activate as soon as those two free env vars are added in Vercel Dashboard and redeployed; otherwise they fall back cleanly to in-memory / local disk.
    - Phase 4 (Stripe billing + moving off non-commercial NVIDIA prototyping keys before commercial launch) is intentionally deferred.

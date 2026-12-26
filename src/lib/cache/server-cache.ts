@@ -1,7 +1,52 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Redis } from "@upstash/redis";
 
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+const REDIS_CACHE_TTL_SEC = 7 * 24 * 60 * 60; // 7 days
+
+function getOptionalRedis(env: NodeJS.ProcessEnv = process.env): Redis | null {
+  const url = env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) return null;
+  return new Redis({ url, token });
+}
+
+export async function readCachedJsonDistributed<T>(
+  hash: string,
+  root = getDefaultCacheRoot(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<T | null> {
+  if (!isValidSha256Hex(hash)) return null;
+  const redis = getOptionalRedis(env);
+  if (redis) {
+    try {
+      const hit = await redis.get<T>(`pa:spec:${hash}`);
+      if (hit !== null && hit !== undefined) return hit;
+    } catch {
+      // Fall back to disk cache when Redis is unreachable
+    }
+  }
+  return readCachedJson<T>(hash, root);
+}
+
+export async function writeCachedJsonDistributed(
+  hash: string,
+  data: unknown,
+  root = getDefaultCacheRoot(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  if (!isValidSha256Hex(hash)) return;
+  const redis = getOptionalRedis(env);
+  if (redis) {
+    try {
+      await redis.set(`pa:spec:${hash}`, data, { ex: REDIS_CACHE_TTL_SEC });
+    } catch {
+      // Best-effort distributed write
+    }
+  }
+  writeCachedJson(hash, data, root);
+}
 
 export function isValidSha256Hex(value: string): boolean {
   return SHA256_HEX_RE.test(value);

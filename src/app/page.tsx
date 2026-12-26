@@ -54,7 +54,7 @@ export default function HomePage() {
         <div className="mb-4 flex items-center justify-between text-[11px] uppercase tracking-[0.14em] text-[#71717A]">
           <span>Featured Full Edition</span>
           <span className="font-mono-num lowercase tracking-normal">
-            arXiv:1706.03762 · No API key required
+            arXiv:1706.03762
           </span>
         </div>
 

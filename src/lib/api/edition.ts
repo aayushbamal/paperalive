@@ -22,8 +22,8 @@ import { injectSandboxCsp } from "@/lib/api/custom-sim";
 import { handleFetchArxiv } from "@/lib/api/fetch-arxiv";
 import {
   getDefaultCacheRoot,
-  readCachedJson,
-  writeCachedJson,
+  readCachedJsonDistributed,
+  writeCachedJsonDistributed,
 } from "@/lib/cache/server-cache";
 import { validateExpression } from "@/lib/math/safe-eval";
 import {
@@ -822,7 +822,7 @@ export async function handleEditionOutline(
   const pdfHash = hashPdfBytes(pdfBytes);
   const cacheKey = getOutlineCacheKey(pdfHash);
 
-  const cached = readCachedJson<unknown>(cacheKey, cacheRoot);
+  const cached = await readCachedJsonDistributed<unknown>(cacheKey, cacheRoot, env);
   if (cached !== null) {
     const validCached = EditionOutlineSchema.safeParse(cached);
     if (validCached.success) {
@@ -880,7 +880,7 @@ export async function handleEditionOutline(
     );
   }
 
-  writeCachedJson(cacheKey, validation.outline, cacheRoot);
+  await writeCachedJsonDistributed(cacheKey, validation.outline, cacheRoot, env);
 
   return NextResponse.json({
     outline: validation.outline,
@@ -1016,10 +1016,11 @@ export async function handleEditionSection(
     );
   }
 
-  const readSectionCache = (hash: string) => {
-    const cached = readCachedJson<Record<string, unknown>>(
+  const readSectionCache = async (hash: string) => {
+    const cached = await readCachedJsonDistributed<Record<string, unknown>>(
       getSectionCacheKey(hash, sectionId),
       cacheRoot,
+      env,
     );
     if (cached === null) return null;
     const validCached = validateSectionPayload(
@@ -1039,7 +1040,7 @@ export async function handleEditionSection(
   };
 
   if (pdfHash) {
-    const hit = readSectionCache(pdfHash);
+    const hit = await readSectionCache(pdfHash);
     if (hit) return hit;
   }
 
@@ -1060,7 +1061,7 @@ export async function handleEditionSection(
     pdfHash = actualHash;
 
     // Re-check cache after hashing when the caller omitted pdfHash
-    const hit = readSectionCache(pdfHash);
+    const hit = await readSectionCache(pdfHash);
     if (hit) return hit;
   }
 
@@ -1178,7 +1179,12 @@ export async function handleEditionSection(
     model: usedModel,
     latencyMs: usedLatencyMs,
   };
-  writeCachedJson(getSectionCacheKey(pdfHash!, sectionId), payload, cacheRoot);
+  await writeCachedJsonDistributed(
+    getSectionCacheKey(pdfHash!, sectionId),
+    payload,
+    cacheRoot,
+    env,
+  );
 
   return NextResponse.json({
     ...payload,

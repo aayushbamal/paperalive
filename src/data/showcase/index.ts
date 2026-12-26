@@ -166,7 +166,7 @@ export const SHOWCASE_PAPERS: ShowcaseEntry[] = [
       anchors: [
         {
           id: "gd-lr",
-          page: 2,
+          page: 1,
           quote: "The size of the steps we take to reach a (local) minimum",
           shortLabel: "Learning rate intuition",
         },

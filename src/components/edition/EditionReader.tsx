@@ -586,7 +586,7 @@ export function EditionReader({
                     <div
                       role="menu"
                       aria-label="Export edition formats"
-                      className="pa-paper-shadow absolute left-0 right-0 z-40 mt-2 overflow-hidden rounded-xl border border-[#E7E3DA] bg-white py-1"
+                      className="pa-paper-shadow absolute bottom-full left-0 right-0 z-40 mb-2 overflow-hidden rounded-xl border border-[#E7E3DA] bg-white py-1"
                     >
                       {EXPORT_OPTIONS.map((opt) => {
                         const Icon = opt.icon;
@@ -596,7 +596,7 @@ export function EditionReader({
                             type="button"
                             role="menuitem"
                             onClick={() => void handleExport(opt.id)}
-                            className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition hover:bg-[#F4F1EA]"
+                            className="flex w-full items-start gap-2.5 px-3 py-1.5 text-left transition hover:bg-[#F4F1EA]"
                           >
                             <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0F766E]" />
                             <div className="min-w-0">

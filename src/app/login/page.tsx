@@ -21,9 +21,11 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(
     initialError === "exchange_failed"
       ? "That sign-in link expired or was already used. Please try again."
-      : initialError === "auth_unavailable"
-        ? "Account services are not configured on this server."
-        : null,
+      : initialError === "missing_code"
+        ? "That sign-in link was missing its verification code. Please request a new link."
+        : initialError === "auth_unavailable"
+          ? "Account services are not configured on this server."
+          : null,
   );
 
   async function handleSubmit(e: React.FormEvent) {

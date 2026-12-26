@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type {
@@ -8,6 +9,41 @@ import type {
 import { ShareEditionClient } from "@/components/edition/ShareEditionClient";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const supabase = await createServerSupabaseClient();
+  if (!supabase || !/^[a-z0-9-]{4,80}$/i.test(slug)) {
+    return {
+      title: "Shared edition not found — PaperAlive",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const { data: paper } = await supabase
+    .from("papers")
+    .select("title, subtitle")
+    .eq("share_slug", slug)
+    .in("visibility", ["public", "unlisted"])
+    .not("arxiv_id", "is", null)
+    .maybeSingle();
+
+  if (!paper) {
+    return {
+      title: "Edition unavailable — PaperAlive",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  return {
+    title: `${paper.title} — PaperAlive`,
+    description: paper.subtitle ?? undefined,
+  };
+}
 
 export default async function SharedEditionPage({
   params,

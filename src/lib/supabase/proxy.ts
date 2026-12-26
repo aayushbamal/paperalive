@@ -47,15 +47,17 @@ export async function updateSession(request: NextRequest) {
   if (!hasClaims && needsAuth) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.searchParams.set("next", path);
+    const fullPath = `${path}${request.nextUrl.search}`;
+    loginUrl.searchParams.set("next", fullPath);
     const redirectResponse = NextResponse.redirect(loginUrl);
     supabaseResponse.cookies.getAll().forEach((c) => {
       redirectResponse.cookies.set(c);
     });
-    for (const h of ["cache-control", "expires", "pragma"]) {
+    for (const h of ["expires", "pragma"]) {
       const val = supabaseResponse.headers.get(h);
       if (val) redirectResponse.headers.set(h, val);
     }
+    redirectResponse.headers.set("Cache-Control", "private, no-store");
     return redirectResponse;
   }
 
